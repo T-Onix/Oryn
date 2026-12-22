@@ -3,6 +3,14 @@
 #include <string.h>
 
 #define SMOOTHING_FACTOR 0.7
+#define VISUALIZER_GAIN 1.2
+#define VISUALIZER_MAX_LEVEL 0.85
+
+static gdouble scale_level(gdouble amplitude) {
+    gdouble level = amplitude * VISUALIZER_GAIN;
+    if (level > VISUALIZER_MAX_LEVEL) level = VISUALIZER_MAX_LEVEL;
+    return level;
+}
 
 // Process audio samples into bar heights.
 // Called from PulseAudio thread — writes ONLY to bar_heights[].
@@ -20,9 +28,7 @@ static void process_audio_samples(VisualizerState *state, const float *samples, 
     if (samples_per_bin == 0) {
         for (int i = 0; i < VISUALIZER_BARS; i++) {
             if ((size_t)i < n_samples) {
-                gdouble val = (gdouble)(samples[i] * samples[i]);
-                gdouble normalized = sqrt(val) * 10.0;
-                if (normalized > 1.0) normalized = 1.0;
+                gdouble normalized = scale_level(fabs(samples[i]));
                 state->bar_smoothed[i] = (SMOOTHING_FACTOR * state->bar_smoothed[i]) +
                                          ((1.0 - SMOOTHING_FACTOR) * normalized);
             } else {
@@ -43,8 +49,7 @@ static void process_audio_samples(VisualizerState *state, const float *samples, 
         }
 
         gdouble rms        = sqrt(sum / samples_per_bin);
-        gdouble normalized = rms * 10.0;
-        if (normalized > 1.0) normalized = 1.0;
+        gdouble normalized = scale_level(rms);
 
         state->bar_smoothed[i] = (SMOOTHING_FACTOR * state->bar_smoothed[i]) +
                                  ((1.0 - SMOOTHING_FACTOR) * normalized);

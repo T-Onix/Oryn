@@ -28,11 +28,20 @@ update_config() {
 
 # Function to get hyprwave PID (not this script)
 get_hyprwave_pid() {
-    pgrep -x hyprwave 2>/dev/null
+    pgrep -x hyprwave-bin 2>/dev/null | head -n 1 || pgrep -x hyprwave 2>/dev/null | head -n 1
 }
 
 # Handle set-theme (change colors with slide animation)
 if [ "$ACTION" = "set-theme" ]; then
+    if [ "$ARG" = "--help" ] || [ "$ARG" = "-h" ]; then
+        echo "Usage: hyprwave-toggle set-theme <theme-name>"
+        echo "Available themes:"
+        {
+            ls -1 "$HOME/.local/share/hyprwave/themes/" 2>/dev/null
+            ls -1 "/usr/share/hyprwave/themes/" 2>/dev/null
+        } | sed 's/\.css$//' | sort -u | sed 's/^/   /'
+        exit 0
+    fi
     if [ -z "$ARG" ]; then
         echo "Usage: hyprwave-toggle set-theme <theme-name>"
         echo "Available themes:"
@@ -136,7 +145,7 @@ if [ "$ACTION" = "set-theme" ]; then
         sleep 0.3
         
         # Verify it started
-        if pgrep -x hyprwave > /dev/null; then
+        if [ -n "$(get_hyprwave_pid)" ]; then
             echo "✅ Theme changed to: $ARG"
         else
             echo "⚠️  Theme updated but hyprwave failed to restart"
@@ -219,7 +228,7 @@ if [ "$ACTION" = "set-position" ]; then
         sleep 0.3
         
         # Verify it started
-        if pgrep -x hyprwave > /dev/null; then
+        if [ -n "$(get_hyprwave_pid)" ]; then
             echo "✅ Position changed to: $ARG"
         else
             echo "⚠️  Config updated but hyprwave failed to restart"

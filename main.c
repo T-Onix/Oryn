@@ -4,6 +4,9 @@
 #include <stdio.h>
 #include <string.h>
 #include <signal.h>
+#include <unistd.h>
+#include <fcntl.h>
+#include <glib-unix.h>
 #include "layout.h"
 #include "paths.h"
 #include "notification.h"
@@ -98,6 +101,20 @@ static gboolean re_enable_transitions(gpointer user_data) {
 }
 
 static AppState *global_state = NULL;
+
+// POSIX signal handlers only write to this pipe; GTK/D-Bus work runs on the main loop.
+static gint signal_pipe[2] = {-1, -1};
+
+static void signal_pipe_write(guchar id) {
+    ssize_t written = write(signal_pipe[1], &id, 1);
+    (void)written;
+}
+
+static void sigusr1_handler(int sig) { (void)sig; signal_pipe_write(1); }
+static void sigusr2_handler(int sig) { (void)sig; signal_pipe_write(2); }
+static void sigrtmin_handler(int sig) { (void)sig; signal_pipe_write(3); }
+static void sigrtmin1_handler(int sig) { (void)sig; signal_pipe_write(4); }
+static void sigrtmin2_handler(int sig) { (void)sig; signal_pipe_write(5); }
 static gboolean start_hidden = FALSE;  // For --start-hidden flag
 
 // Delayed reveal for smooth position changes
@@ -363,8 +380,8 @@ static void on_window_hide_complete(GObject *revealer, GParamSpec *pspec, gpoint
     }
 }
 
-static void handle_sigusr1(int sig) {
-    if (!global_state) return;
+static gboolean handle_sigusr1(gpointer user_data) {
+    if (!global_state) return G_SOURCE_CONTINUE;
     global_state->is_visible = !global_state->is_visible;
     
     if (!global_state->is_visible) {
@@ -421,12 +438,13 @@ static void handle_sigusr1(int sig) {
             }
         }
     }
+    return G_SOURCE_CONTINUE;
 }
 
 
-static void handle_sigusr2(int sig) {
-    if (!global_state) return;
-    if (!global_state->is_visible) return;
+static gboolean handle_sigusr2(gpointer user_data) {
+    if (!global_state) return G_SOURCE_CONTINUE;
+    if (!global_state->is_visible) return G_SOURCE_CONTINUE;
     
     // If in idle mode, allow expansion but keep display running
     if (global_state->is_idle_mode) {
@@ -453,11 +471,12 @@ static void handle_sigusr2(int sig) {
         free_path(icon_path);
         gtk_revealer_set_reveal_child(GTK_REVEALER(global_state->revealer), global_state->is_expanded);
         
-        return;
+        return G_SOURCE_CONTINUE;
     }
     
     // Normal expand toggle (not in idle mode)
     on_expand_clicked(NULL, global_state);
+    return G_SOURCE_CONTINUE;
 }
 
 // Forward declarations for signal handler callbacks
@@ -465,38 +484,38 @@ static void on_play_clicked(GtkButton *button, gpointer user_data);
 static void on_next_clicked(GtkButton *button, gpointer user_data);
 static void on_prev_clicked(GtkButton *button, gpointer user_data);
 
-// Idle callbacks for real-time signal handlers (safe to call GTK/D-Bus from main loop)
-static gboolean idle_play_toggle(gpointer user_data) {
-    AppState *state = (AppState *)user_data;
-    on_play_clicked(NULL, state);
-    return G_SOURCE_REMOVE;
+static gboolean handle_sigrtmin(gpointer user_data) {
+    if (!global_state) return G_SOURCE_CONTINUE;
+    on_play_clicked(NULL, global_state);
+    return G_SOURCE_CONTINUE;
 }
 
-static gboolean idle_next_track(gpointer user_data) {
-    AppState *state = (AppState *)user_data;
-    on_next_clicked(NULL, state);
-    return G_SOURCE_REMOVE;
+static gboolean handle_sigrtmin1(gpointer user_data) {
+    if (!global_state) return G_SOURCE_CONTINUE;
+    on_next_clicked(NULL, global_state);
+    return G_SOURCE_CONTINUE;
 }
 
-static gboolean idle_prev_track(gpointer user_data) {
-    AppState *state = (AppState *)user_data;
-    on_prev_clicked(NULL, state);
-    return G_SOURCE_REMOVE;
+static gboolean handle_sigrtmin2(gpointer user_data) {
+    if (!global_state) return G_SOURCE_CONTINUE;
+    on_prev_clicked(NULL, global_state);
+    return G_SOURCE_CONTINUE;
 }
 
-static void handle_sigrtmin(int sig) {
-    if (!global_state) return;
-    g_idle_add(idle_play_toggle, global_state);
-}
-
-static void handle_sigrtmin1(int sig) {
-    if (!global_state) return;
-    g_idle_add(idle_next_track, global_state);
-}
-
-static void handle_sigrtmin2(int sig) {
-    if (!global_state) return;
-    g_idle_add(idle_prev_track, global_state);
+static gboolean on_signal_pipe(gint fd, GIOCondition condition, gpointer user_data) {
+    (void)condition;
+    (void)user_data;
+    guchar id;
+    while (read(fd, &id, 1) == 1) {
+        switch (id) {
+            case 1: handle_sigusr1(NULL); break;
+            case 2: handle_sigusr2(NULL); break;
+            case 3: handle_sigrtmin(NULL); break;
+            case 4: handle_sigrtmin1(NULL); break;
+            case 5: handle_sigrtmin2(NULL); break;
+        }
+    }
+    return G_SOURCE_CONTINUE;
 }
 
 
@@ -2047,11 +2066,14 @@ if (state->layout->is_vertical) {
 
 
     global_state = state;
-    signal(SIGUSR1, handle_sigusr1);
-    signal(SIGUSR2, handle_sigusr2);
-    signal(SIGRTMIN, handle_sigrtmin);
-    signal(SIGRTMIN+1, handle_sigrtmin1);
-    signal(SIGRTMIN+2, handle_sigrtmin2);
+    if (signal_pipe[0] < 0 && g_unix_open_pipe(signal_pipe, O_CLOEXEC | O_NONBLOCK, NULL)) {
+        g_unix_fd_add(signal_pipe[0], G_IO_IN, on_signal_pipe, state);
+    }
+    signal(SIGUSR1, sigusr1_handler);
+    signal(SIGUSR2, sigusr2_handler);
+    signal(SIGRTMIN, sigrtmin_handler);
+    signal(SIGRTMIN+1, sigrtmin1_handler);
+    signal(SIGRTMIN+2, sigrtmin2_handler);
 
     // Setup D-Bus name watcher to monitor player appearance/disappearance
     GDBusConnection *bus = g_bus_get_sync(G_BUS_TYPE_SESSION, NULL, NULL);
@@ -2177,7 +2199,63 @@ static void on_shutdown(GtkApplication *app, gpointer user_data) {
 }
 
 
+static void print_available_themes(void) {
+    GHashTable *seen = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
+    gchar *dirs[] = {
+        g_build_filename(g_get_user_data_dir(), "hyprwave", "themes", NULL),
+        g_strdup("/usr/share/hyprwave/themes")
+    };
+    for (int i = 0; i < 2; i++) {
+        GDir *dir = g_dir_open(dirs[i], 0, NULL);
+        if (!dir) continue;
+        const gchar *name;
+        while ((name = g_dir_read_name(dir)) != NULL) {
+            if (!g_str_has_suffix(name, ".css")) continue;
+            gchar *theme = g_strndup(name, strlen(name) - 4);
+            if (g_hash_table_add(seen, theme)) {
+                g_print("  %s\n", theme);
+            } else {
+                g_free(theme);
+            }
+        }
+        g_dir_close(dir);
+    }
+    g_hash_table_destroy(seen);
+    g_free(dirs[0]);
+    g_free(dirs[1]);
+}
+
+static void print_help(const char *prog) {
+    g_print(
+        "Usage: %s [OPTIONS]\n"
+        "\n"
+        "Options:\n"
+        "  --start-hidden    Start hidden (used internally by hyprwave-toggle)\n"
+        "  -h, --help        Show this help and exit\n"
+        "\n"
+        "Control commands (hyprwave-toggle):\n"
+        "  hyprwave-toggle visibility\n"
+        "  hyprwave-toggle expand\n"
+        "  hyprwave-toggle play\n"
+        "  hyprwave-toggle next\n"
+        "  hyprwave-toggle prev\n"
+        "  hyprwave-toggle set-position <left|right|top|bottom>\n"
+        "  hyprwave-toggle set-theme <theme-name>\n"
+        "\n"
+        "Available themes:\n",
+        prog
+    );
+    print_available_themes();
+}
+
 int main(int argc, char **argv) {
+    for (int i = 1; i < argc; i++) {
+        if (strcmp(argv[i], "--help") == 0 || strcmp(argv[i], "-h") == 0) {
+            print_help(argv[0]);
+            return 0;
+        }
+    }
+
     // Parse command line arguments
     for (int i = 1; i < argc; i++) {
         if (strcmp(argv[i], "--start-hidden") == 0) {
