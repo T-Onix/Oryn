@@ -1,0 +1,91 @@
+/* ========================================
+   Oryn - Tokyo Night Theme
+   Deep blue night palette with blue, cyan, and purple accents
+   ======================================== */
+
+:root {
+    --bg-primary: rgba(26, 27, 38, 0.78);
+    --bg-secondary: rgba(22, 22, 30, 0.78);
+    --bg-album-cover: rgba(31, 35, 53, 0.85);
+    --bg-album-secondary: rgba(41, 46, 66, 0.85);
+
+    --btn-default: rgba(65, 72, 104, 0.85);
+    --btn-default-secondary: rgba(56, 62, 92, 0.85);
+    --btn-default-hover: rgba(86, 95, 137, 0.92);
+    --btn-default-hover-secondary: rgba(75, 84, 122, 0.92);
+
+    --btn-play: rgba(122, 162, 247, 0.95);
+    --btn-play-secondary: rgba(113, 150, 230, 0.95);
+    --btn-play-hover: rgba(125, 207, 255, 0.98);
+    --btn-play-hover-secondary: rgba(122, 180, 250, 0.98);
+    --btn-play-active: rgba(105, 145, 228, 0.95);
+    --btn-play-active-secondary: rgba(95, 133, 213, 0.95);
+
+    --btn-expand: rgba(187, 154, 247, 0.95);
+    --btn-expand-secondary: rgba(163, 134, 230, 0.95);
+    --btn-expand-hover: rgba(125, 207, 255, 0.98);
+    --btn-expand-hover-secondary: rgba(187, 154, 247, 0.98);
+    --btn-expand-active: rgba(167, 136, 230, 0.95);
+    --btn-expand-active-secondary: rgba(150, 122, 214, 0.95);
+
+    --progress-bg: rgba(41, 46, 66, 0.28);
+    --progress-fill-start: rgba(122, 162, 247, 0.95);
+    --progress-fill-end: rgba(187, 154, 247, 0.95);
+
+    --handle-color: rgba(122, 162, 247, 0.98);
+    --handle-hover: rgba(125, 207, 255, 1.0);
+    --handle-border: rgba(122, 162, 247, 0.5);
+    --handle-shadow: rgba(122, 162, 247, 0.7);
+
+    --text-primary: rgba(192, 202, 245, 0.95);
+    --text-secondary: rgba(169, 177, 214, 0.85);
+    --text-tertiary: rgba(130, 143, 180, 0.75);
+    --text-muted: rgba(86, 95, 137, 0.65);
+
+    --border-primary: rgba(41, 46, 66, 0.4);
+    --border-button: rgba(65, 72, 104, 0.35);
+    --border-button-hover: rgba(86, 95, 137, 0.45);
+    --border-play: rgba(122, 162, 247, 0.4);
+    --border-play-hover: rgba(125, 207, 255, 0.55);
+    --border-expand: rgba(187, 154, 247, 0.4);
+    --border-expand-hover: rgba(125, 207, 255, 0.55);
+
+    --shadow-default: rgba(10, 11, 18, 0.65);
+    --shadow-button: rgba(10, 11, 18, 0.5);
+    --shadow-play: rgba(122, 162, 247, 0.55);
+    --shadow-play-hover: rgba(125, 207, 255, 0.8);
+    --shadow-expand: rgba(187, 154, 247, 0.5);
+    --shadow-expand-hover: rgba(125, 207, 255, 0.7);
+    --shadow-focus: rgba(125, 207, 255, 0.75);
+
+    --border-radius-container: 100px;
+    --border-radius-section: 20px;
+    --border-radius-album: 16px;
+    --border-radius-button: 50%;
+    --border-radius-progress: 2px;
+    --padding-container: 12px;
+    --padding-section: 16px;
+}
+
+.visualizer-bar {
+    background: linear-gradient(180deg,
+        rgba(125, 207, 255, 0.98),
+        rgba(122, 162, 247, 0.98),
+        rgba(187, 154, 247, 0.98));
+    border-radius: 0px;
+    transition: all 0.05s ease-out;
+    margin: 0px;
+    min-width: 1px;
+    min-height: 3px;
+    box-shadow: 0 0 16px rgba(122, 162, 247, 0.8),
+                0 0 10px rgba(187, 154, 247, 0.6);
+}
+
+.vertical-display-label {
+    font-family: 'VT323', monospace;
+    font-size: 28px;
+    font-weight: bold;
+    color: rgba(125, 207, 255, 0.98);
+    letter-spacing: 0px;
+    line-height: 1.2;
+}

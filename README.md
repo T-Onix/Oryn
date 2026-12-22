@@ -1,309 +1,186 @@
-# oryn - v1.1 (STABLE)
+# Oryn
 
-A sleek, modern music control bar for Wayland compositors (Hyprland, Niri, Sway, etc.) with MPRIS integration, 14 built-in themes, and dynamic customization.
+Oryn is a music control dock for Wayland desktops. It sits on any edge of your screen, connects to MPRIS-compatible players such as Spotify, VLC, and MPD, and shows album art, track details, and playback controls. When you leave it idle, it can turn into an audio visualizer or a retro dot-matrix display.
 
-oryn is officially complete!
+It was built and tested on Niri, and works on other Wayland compositors that support GTK4 and wlr-layer-shell, including Hyprland, Sway, river, and Wayfire.
 
-**NEW in v1.0:** Dynamic position switching, theme system with 14 pre-made themes, smooth animations for all changes!
+## Screenshots
 
-Built and primarily tested on Niri, for all Wayland compositors that support GTK4 and GTK4-layer-shell.
+Horizontal layout:
 
-Check out the subreddit for posting your rices, themes, favorite albums -> https://www.reddit.com/r/oryn/
+<img width="449" alt="Oryn horizontal layout" src="https://github.com/user-attachments/assets/0b1bede5-102b-484b-ab23-d7a6f87fe8ac" />
 
-# Your Control Bar, Your Imagination
+Vertical layout:
 
-<img width="870" height="282" alt="verticle-control-bar" src="https://github.com/user-attachments/assets/04b4c73d-0cee-4fea-a596-8b80942bdbf1" /><br>
+<img width="313" alt="Oryn vertical layout" src="https://github.com/user-attachments/assets/432a85ad-a013-400c-9652-2481ff9a93ad" />
 
-<img width="289" height="301" alt="image" src="https://github.com/user-attachments/assets/53a82a39-b073-4b05-8aaf-bdc3698a0fe9" />
+Idle audio visualizer:
 
-<img width="240" height="314" alt="image" src="https://github.com/user-attachments/assets/7085b6b7-35d6-4cb7-8256-875929546b42" />
+<img width="361" alt="Oryn audio visualizer" src="https://github.com/user-attachments/assets/02424fab-6da7-40a3-bf45-a69595a299fb" />
 
-Style oryn to your taste with 14 built-in themes, or create your own!
+Vertical dot-matrix display:
 
-## Built-in Themes
-
-Oryn v1.0 includes 14 stunning themes:
-
-- **mystic-portal** - Purple/pink portal with blue depths (default)
-- **nebula** - Deep space with orange stars and teal nebulae
-- **octane** - Pure black and white minimalist (shown below)
-- **noir-esque** - Dark backdrop with cream and gold accents
-- **emerald-splash** - Dark forest with bright emerald and mint
-- **pink-europa** - Dark silhouettes with pink and peach sunset
-- **glacier** - Icy white with glacier blue accents
-- **midnight-city** - Dark cityscape with bright blue accents
-- **prismarine-wave** - Turquoise ocean waves
-- **pink-punk** - Soft pink clouds with hot pink accents
-- **love-sick** - Rainy night with hot pink and orange neon
-- **lucid-dreaming** - Dark base with vibrant pink/purple/cyan retro
-- **neo-lights** - Dark base with multi-color neon accents
-- **deathstar** - Dark smoky with silver/cyan racing aesthetic
-
-Switch instantly with `oryn-toggle set-theme <name>`!
-
-## OCTANE THEME 
-
-<img width="1366" height="768" alt="2026-01-30 00-05-13" src="https://github.com/user-attachments/assets/777942b8-5be2-46bf-be2b-209f4c8eb7e7" />
-<img width="1366" height="768" alt="2026-01-30 00-04-10" src="https://github.com/user-attachments/assets/4c230ca6-4b08-42fd-8a86-eb42f16ef1aa" />
-<img width="1366" height="768" alt="2026-01-30 00-04-29" src="https://github.com/user-attachments/assets/8c0d18a9-ee99-4455-9cd3-0c13f5082303" />
-<img width="1366" height="768" alt="2026-01-30 00-04-46" src="https://github.com/user-attachments/assets/e5cce51b-8bdd-4e69-b5f6-5a71456dc459" />
-
-<img width="629" height="351" alt="2026-01-29 18-10-19" src="https://github.com/user-attachments/assets/88fab7b1-160e-496d-9836-27cc5db8dbd5" />
-
-Check out THEMES.md to see all 14 themes with previews!
-
-## Screenshots & GIFs
-
-### Vertical Layout
-
-<img width="105" height="305" alt="image" src="https://github.com/user-attachments/assets/7675da1e-d6ae-417d-8201-17e1eb670ed0" />
-
-<img width="313" height="377" alt="image" src="https://github.com/user-attachments/assets/432a85ad-a013-400c-9652-2481ff9a93ad" />
-
-### Horizontal Layout
-
-<img width="388" height="84" alt="image" src="https://github.com/user-attachments/assets/67a477a9-3cdc-4029-941c-d99cff080b16" />
-
-<img width="449" height="275" alt="image" src="https://github.com/user-attachments/assets/0b1bede5-102b-484b-ab23-d7a6f87fe8ac" />
-
-### Audio Visualizer (Idle Mode - Horizontal)
-
-#### Top Bar
-<img width="361" height="296" alt="2026-01-25 17-19-32" src="https://github.com/user-attachments/assets/02424fab-6da7-40a3-bf45-a69595a299fb" />
-
-#### Bottom Bar
-<img width="633" height="746" alt="2026-01-25 17-09-42" src="https://github.com/user-attachments/assets/3e4228f3-6cda-4fd8-bbd6-426ab24df9cf" />
-
-#### Transition from control bar to visualizer bar
-![ezgif-10ec52723eb401f8](https://github.com/user-attachments/assets/f974ff9b-6271-4dcd-833c-230bb1dbf951)
-
-### Dot Matrix Display (Idle Mode - Vertical)
-
-https://github.com/user-attachments/assets/c4e84d3c-c93f-4bfe-b5e9-f7888b3b8b53
-
-<img width="1366" height="768" alt="2026-02-01 22-40-45" src="https://github.com/user-attachments/assets/b7bd1bc0-f56f-437c-b938-adc9210e3c83" />
-
-### Layout Examples
-
-#### Right
-
-![right](https://github.com/user-attachments/assets/0ecf38e1-535c-4858-91d8-190e9c9fd55a)
-
-#### Top
-
-![top](https://github.com/user-attachments/assets/eb1e279f-e47d-4f37-82ef-833810014fc9)
-
-#### Bottom
-
-![bottom](https://github.com/user-attachments/assets/9dab5619-efc3-4523-a135-038c3c6b2551)
-
-#### Left
-
-![left](https://github.com/user-attachments/assets/e02741cc-738d-4e3e-a097-89b98934842d)
+<img width="1366" alt="Oryn dot-matrix display" src="https://github.com/user-attachments/assets/b7bd1bc0-f56f-437c-b938-adc9210e3c83" />
 
 ## Features
 
-- **14 Built-in Themes** - From minimalist to vibrant, switch themes instantly (NEW in v1.0)
-- **Dynamic Position Switching** - Move Oryn to any edge on-the-fly (NEW in v1.0)
-- **Custom Theme Support** - Create and share your own themes easily (NEW in v1.0)
-- **Elegant Design** - Glassmorphic UI with smooth animations
-- **MPRIS Integration** - Works with Spotify, VLC, and any MPRIS-compatible player
-- **Album Art Display** - Fetches and displays album artwork
-- **Live Progress Tracking** - Real-time progress bar with countdown timer
-- **Full Playback Controls** - Play/Pause, Next, Previous buttons
-- **Media Control Keybinds** - Direct keyboard shortcuts for play/pause, next, previous
-- **Expandable Panel** - Toggle to reveal detailed track information with a scrolling track title
-- **Immersive View** - Open a larger player with artwork, visualizer, searchable queue list, and MPD track switching; click outside or press Esc to compact
-- **Auto-Hide Dock** - Hides after 10 seconds of inactivity; hover over the dock area on the screen edge to reveal it
-- **Volume Control** - Double-click album cover to show/hide volume slider
-- **Audio Visualizer** - Real-time audio visualization with idle mode animation
-- **Dot Matrix Display** - 8-bit style scrolling text for vertical layouts
-- **Idle Mode** - Automatically morphs into visualizer/display after inactivity
-- **Now Playing Notifications** - Elegant slide-in notifications for track changes
-- **Configurable Layout** - Position on any screen edge (left, right, top, bottom)
-- **Layer & Exclusive Zone Control** - Choose which layer to render on and whether to overlap other surfaces like waybar
-- **Gaming Support** - Control music during gameplay without moving mouse
-- **Minimal Resource Usage** - ~80-95MB RAM, <0.3% CPU, drops to 20-30MB in idle mode
-- **Dynamic Island Inspired Animation** - Smooth morphing transitions between modes
+- 17 built-in themes, including Catppuccin Mocha, Rosé Pine, and Tokyo Night
+- Dock placement on the top, bottom, left, or right edge
+- Dynamic position switching without restarting by hand
+- MPRIS playback controls, album art, live progress, and track info
+- Expandable panel with a scrolling track title
+- Immersive view with artwork, visualizer, searchable queue, and MPD track switching
+- Click outside or press `Esc` to leave immersive view
+- Auto-hide after 10 seconds of inactivity, with hover-to-reveal at the dock edge
+- Volume slider on double-clicking the album cover
+- Audio visualizer idle mode in horizontal layouts
+- Dot-matrix idle mode in vertical layouts
+- Now-playing notifications
+- Configurable layer, exclusive zone, and player preference
+- Keybind-friendly commands for visibility, playback, themes, and position
+- Low idle usage, around 80-95 MB of RAM and under 0.3% CPU
 
-### Theme System (NEW in v1.0)
+## Themes
 
-Switch between 14 beautiful pre-made themes instantly:
+Theme names are passed to `oryn-toggle set-theme`:
 
-```bash
-oryn-toggle set-theme nebula      # Deep space theme
-oryn-toggle set-theme octane      # Minimalist black/white
-oryn-toggle set-theme glacier     # Icy blue and white
-oryn-toggle set-theme love-sick   # Hot pink neon
-```
-
-Oryn will smoothly slide out, apply the new theme, and slide back in with the new colors!
-
-**Theme Features:**
-- Instant switching with smooth animations
-- 14 carefully designed color palettes
-- User themes take priority over system themes
-- Easy to create your own (see Customization section)
-- Share themes with the community
-
-**Example:-**
-
-
-https://github.com/user-attachments/assets/c3f54fad-f519-4b22-b707-e4f87544620e
-
-
-
-### Dynamic Position Switching (NEW in v1.0)
-
-Move Oryn to any edge without editing config files:
+| Theme | Look |
+| --- | --- |
+| `mystic-portal` | Purple and pink portal with blue depths (default) |
+| `nebula` | Deep space with orange stars and teal nebulae |
+| `octane` | Pure black and white minimalist |
+| `noir-esque` | Dark backdrop with cream and gold accents |
+| `emerald-splash` | Dark forest with bright emerald and mint |
+| `pink-europa` | Dark silhouettes with a pink and peach sunset |
+| `glacier` | Icy white with glacier blue accents |
+| `midnight-city` | Dark cityscape with bright blue accents |
+| `prismarine-wave` | Turquoise ocean waves |
+| `pink-punk` | Soft pink clouds with hot pink accents |
+| `love-sick` | Rainy night with hot pink and orange neon |
+| `lucid-dreaming` | Dark base with pink, purple, and cyan retro colors |
+| `neo-lights` | Dark base with multi-color neon accents |
+| `deathstar` | Dark smoky silver and cyan racing look |
+| `catppuccin-mocha` | Soft pastel dark theme with blue, cyan, and mauve accents |
+| `rose-pine` | Muted dark theme with rose, iris, and foam accents |
+| `tokyo-night` | Deep blue night theme with blue, cyan, and purple accents |
 
 ```bash
-oryn-toggle set-position left     # Move to left edge
-oryn-toggle set-position right    # Move to right edge
-oryn-toggle set-position top      # Move to top edge
-oryn-toggle set-position bottom   # Move to bottom edge
+oryn --help                              # see every installed theme
+oryn-toggle set-theme catppuccin-mocha
+oryn-toggle set-theme rose-pine
+oryn-toggle set-theme tokyo-night
 ```
 
-Perfect for:
-- **Multi-monitor setups** - Move between screens on the fly
-- **Different workflows** - Vertical for music focus, horizontal for minimal
-- **Experimenting** - Try all positions to find your favorite
-- **Live streaming** - Reposition without restarting
-
-**Example:-**
-
-
-https://github.com/user-attachments/assets/25fbc88e-5ea7-4d47-835d-341270dfba24
-
-
-
-### Audio Visualizer
-
-The visualizer captures your system audio playback and displays real-time frequency bars. After a configurable period of inactivity (default: 5 seconds), Oryn automatically transitions from the control bar to an animated visualizer. Mouse movement restores the control buttons.
-
-Features:
-- Real-time audio frequency visualization
-- Smooth Dynamic Island-style morph animations
-- Configurable idle timeout
-- Option to disable visualizer completely
-- Works only in horizontal layouts (top/bottom edges)
-
-### Dot Matrix Display 
-
-Ever felt nostalgic about old mp3 players? Revive it with vertical mode! Features a minimalistic idle mode with:
-- Scrolling song and artist names
-- Animated PAUSE and PLAY indicators
-- Retro 8-bit dot matrix aesthetic
-- Mouse hover restores control bar
-- Customizable font (replace VT323 with your own)
-
-### Media Control Keybinds
-
-Control your music without touching the mouse! Perfect for:
-- **Gaming** - Skip tracks during gameplay without interrupting
-- **Keyboard-only workflows** - No need to move your hand to the mouse
-- **Quick access** - Instant play/pause, next, previous from any app
-
-Simply bind the media control commands to your preferred keys!
-
-### Now Playing Notifications
-
-Smooth slide-in notifications appear in the top-right corner when tracks change, showing album art, song title, and artist.
-
-https://github.com/user-attachments/assets/7328c91b-c9fa-43ac-a8fd-8c63c9b676d3
-
-### Volume Control
-
-Double-click the album cover to reveal the volume slider. Auto-hides after 3 seconds of inactivity.
+Theme changes restart Oryn with a slide animation. You can preview the original theme screenshots in [THEMES.md](THEMES.md).
 
 ## Installation
 
 ### Dependencies
 
-```bash
-# Arch Linux / Manjaro
-sudo pacman -S gtk4 gtk4-layer-shell pulseaudio glib-networking
+Oryn needs GTK4, gtk4-layer-shell, GLib, GdkPixbuf, and PulseAudio development files.
 
-# Ubuntu / Debian
-sudo apt install libgtk-4-dev gtk4-layer-shell libpulse-dev glib-networking
-
-# Fedora
-sudo dnf install gtk4-devel gtk4-layer-shell-devel pulseaudio-libs-devel glib-networking
-```
-
-### Arch(-based)
-
-Oryn is available on the AUR! Install with:
+Arch Linux and Manjaro:
 
 ```bash
-yay -S oryn
+sudo pacman -S base-devel gtk4 gtk4-layer-shell pulseaudio glib-networking
 ```
 
-The AUR package includes all 14 themes and the latest stable release.
-
-### NixOS
-
-Installing the package:
-1. Download the `default.nix` File.
-2. Add the package to your `configuration.nix` or `flake.nix`:
-```nix
-let
-  oryn = pkgs.callPackage ./path/to/default.nix { };
-in
-...
-environment.systemPackages = with pkgs; [
-  oryn
-];
-```
-3. Rebuild.
-
-Testing the package without installing:
-```bash
-nix run github:T-Onix/Oryn
-```
-
-### Building from Source
+Ubuntu and Debian:
 
 ```bash
-# Clone the repository
+sudo apt install build-essential pkg-config libgtk-4-dev gtk4-layer-shell libpulse-dev libglib2.0-dev libgdk-pixbuf-2.0-dev glib-networking
+```
+
+Fedora:
+
+```bash
+sudo dnf install gcc make pkgconf-pkg-config gtk4-devel gtk4-layer-shell-devel pulseaudio-libs-devel glib2-devel gdk-pixbuf2-devel glib-networking
+```
+
+### Install from source with make
+
+```bash
 git clone https://github.com/T-Onix/Oryn.git
-cd oryn
-
-# Build and install
+cd Oryn
 make
 make install
 ```
 
-The installer will:
-- Copy binary to `~/.local/bin/oryn`
-- Install resources to `~/.local/share/oryn/`
-- Install all 14 themes to `~/.local/share/oryn/themes/`
-- Install `oryn-toggle` script for keybinds
-- Create config at `~/.config/oryn/config.conf`
+`make install` copies the binary to `~/.local/bin/oryn` and the control script to `~/.local/bin/oryn-toggle`. It installs the styles, icons, and themes to `~/.local/share/oryn`, installs the font to `~/.local/share/fonts/oryn`, then runs `fc-cache`.
+
+Make sure `~/.local/bin` is in your `PATH`, then start Oryn:
+
+```bash
+oryn
+```
+
+Oryn creates `~/.config/oryn/config.conf` on first run.
+
+### Manual install
+
+If you prefer not to use the Makefile installer, build the binary and copy the files yourself:
+
+```bash
+git clone https://github.com/T-Onix/Oryn.git
+cd Oryn
+make
+
+mkdir -p ~/.local/bin ~/.local/share/oryn/icons ~/.local/share/oryn/themes ~/.local/share/fonts/oryn
+install -m755 oryn ~/.local/bin/oryn
+install -m755 oryn-toggle.sh ~/.local/bin/oryn-toggle
+install -m644 style.css style-layout.css ~/.local/share/oryn/
+install -m644 icons/*.svg ~/.local/share/oryn/icons/
+install -m644 themes/*.css ~/.local/share/oryn/themes/
+install -m644 fonts/VT323-Regular.ttf ~/.local/share/fonts/oryn/
+fc-cache -f ~/.local/share/fonts/oryn
+```
+
+Then run `oryn`.
+
+### Try it without installing
+
+You can run Oryn straight from the checkout. It reads the local `icons` and `style.css` files in that case, while still using `~/.config/oryn/config.conf`:
+
+```bash
+git clone https://github.com/T-Onix/Oryn.git
+cd Oryn
+make
+./oryn
+```
+
+To remove a make install:
+
+```bash
+make uninstall
+```
+
+That removes the binary, `oryn-toggle`, and `~/.local/share/oryn`. Delete `~/.config/oryn` and `~/.local/share/fonts/oryn` too if you want a clean removal.
 
 ## Usage
 
-### Quick Start
+1. Start a music player that supports MPRIS, such as Spotify, VLC, or MPD with mpDris2.
+2. Run `oryn`.
+3. Use the dock controls or `oryn-toggle` to control playback and the window.
 
-1. **Install and run Oryn**: `oryn`
-2. **Start a music player** (Spotify, VLC, etc.)
-3. **Control your music** with on-screen controls or keybinds
-4. **Try different themes**: `oryn-toggle set-theme octane`
-5. **Change position**: `oryn-toggle set-position bottom`
+Common commands:
 
-### Supported Music Players
+```bash
+oryn-toggle visibility        # hide or show the dock
+oryn-toggle expand            # toggle the expandable track panel
+oryn-toggle play              # play or pause
+oryn-toggle next              # next track
+oryn-toggle prev              # previous track
+oryn-toggle set-position left # left, right, top, or bottom
+oryn-toggle set-theme tokyo-night
+```
 
-**Fully Supported:**
-- Spotify (Desktop app)
-- VLC Media Player
-- Any MPRIS2-compatible player (Rhythmbox, Audacious, MPD with mpDris2, etc.)
+### Supported players
 
-**Limited Support:**
-- Web browsers - Basic controls only, limited metadata
+Fully supported: Spotify desktop, VLC, and other MPRIS2 players such as Rhythmbox, Audacious, and MPD with mpDris2.
+
+Limited support: web browsers, which usually expose basic playback controls and less metadata.
 
 ## Configuration
-
-### Config File
 
 Edit `~/.config/oryn/config.conf`:
 
@@ -313,111 +190,80 @@ Edit `~/.config/oryn/config.conf`:
 [General]
 # Edge to anchor Oryn to
 # Options: right, left, top, bottom
-# Note: You can also change this on-the-fly with: oryn-toggle set-position <edge>
 edge = right
 
 # Margin from the screen edge (in pixels)
 margin = 10
 
-# Layer to render on (works on any wlr-layer-shell compositor)
+# Layer to render on
 # Options: background, bottom, top, overlay
-# Use "top" to stay below fullscreen windows (same layer as waybar)
-# Use "overlay" to render above everything including fullscreen
 layer = top
 
-# Exclusive zone controls surface overlap behavior
-# 0 = respect other surfaces' reserved space (e.g. waybar)
-# -1 = overlap everything, ignore other surfaces' exclusive zones
+# Exclusive zone: 0 = respect other surfaces, -1 = overlap everything
 exclusive_zone = 0
 
 # Auto-hide the dock after 10 seconds of inactivity
 # Options: on, off
-# Hover the dock area at the screen edge to reveal it again
 auto_hide = on
+
+[MusicPlayer]
+# Comma-separated player preference, first match wins
+preference = spotify,vlc,firefox,brave
+
+[Keybinds]
+toggle_visibility = Super+Shift+M
+toggle_expand = Super+M
 
 [Notifications]
 enabled = true
 now_playing = true
 
 [Visualizer]
-# Enable/disable visualizer (horizontal layout only)
+# Horizontal layouts only
 enabled = true
-
-# Idle timeout in seconds before visualizer appears
-# Set to 0 to disable auto-activation
-idle_timeout = 5
+idle_timeout = 30
 
 [VerticalDisplay]
+# Vertical layouts only
 enabled = true
 idle_timeout = 5
-
-[MusicPlayer]
-preference = spotify,vlc,firefox,brave
 ```
 
-**Note:** Position and themes can be changed on-the-fly without editing config!
+The `layer` and `exclusive_zone` options use the `wlr-layer-shell` protocol, so they work on any compatible Wayland compositor, not just Hyprland.
 
-**Note:** The `layer` and `exclusive_zone` options use the `wlr-layer-shell` protocol and work on **any compatible Wayland compositor** (Hyprland, Sway, river, wayfire, Niri, etc.) — they are not Hyprland-specific.
+Position and theme changes can be made on the fly with `oryn-toggle`, so you do not need to edit the config for those.
 
 ## Customization
 
-### Switching Themes
+### Custom themes
 
-Change themes instantly:
+Themes are plain CSS files that set the variables in `:root` and the visualizer and dot-matrix colors. To make your own:
 
 ```bash
-# Try any of the 14 built-in themes
-oryn-toggle set-theme nebula
-oryn-toggle set-theme octane
-oryn-toggle set-theme midnight-city
-oryn-toggle set-theme glacier
-
-# List all available themes
-oryn-toggle set-theme invalid  # Shows theme list
+mkdir -p ~/.local/share/oryn/themes
+cp ~/.local/share/oryn/themes/mystic-portal.css ~/.local/share/oryn/themes/my-theme.css
 ```
 
-### Creating Custom Themes
+Edit `~/.local/share/oryn/themes/my-theme.css`, then apply it:
 
-1. **Create themes directory (AUR users):**
-   ```bash
-   mkdir -p ~/.local/share/oryn/themes
-   ```
+```bash
+oryn-toggle set-theme my-theme
+```
 
-2. **Copy a template:**
-   ```bash
-   # AUR users
-   cp /usr/share/oryn/themes/mystic-portal.css ~/.local/share/oryn/themes/my-theme.css
-   
-   # Local install users
-   cd ~/.local/share/oryn/themes
-   cp mystic-portal.css my-theme.css
-   ```
+User themes in `~/.local/share/oryn/themes/` take priority over system themes in `/usr/share/oryn/themes/`.
 
-3. **Edit the CSS variables:**
-   ```bash
-   nano ~/.local/share/oryn/themes/my-theme.css
-   ```
-   
-   Customize the `:root` variables:
-   - Background colors
-   - Button colors (play, expand, default)
-   - Progress bar gradients
-   - Text colors
-   - Border and shadow effects
-   - Visualizer bar gradients
+### Theme variables
 
-4. **Apply your theme:**
-   ```bash
-   oryn-toggle set-theme my-theme
-   ```
+The main variables are:
 
-### Sharing Themes
+- Background colors: `--bg-primary`, `--bg-secondary`, `--bg-album-cover`, `--bg-album-secondary`
+- Button colors: `--btn-default*`, `--btn-play*`, `--btn-expand*`
+- Progress and slider: `--progress-*`, `--handle-*`
+- Text: `--text-primary`, `--text-secondary`, `--text-tertiary`, `--text-muted`
+- Borders and shadows: `--border-*`, `--shadow-*`
+- Layout: `--border-radius-*`, `--padding-*`
 
-Share your custom themes with the community!
-
-1. Upload your `.css` file to [r/oryn](https://www.reddit.com/r/oryn/)
-2. Others can download and copy to their themes folder
-3. Popular themes may be included in future releases!
+The easiest way to start is to copy an existing theme and change its colors.
 
 ## Keybinds
 
@@ -426,27 +272,27 @@ Share your custom themes with the community!
 Add to `~/.config/hypr/hyprland.conf`:
 
 ```conf
-# Oryn - Window Controls
+# Window controls
 bind = SUPER_SHIFT, M, exec, oryn-toggle visibility
 bind = SUPER, M, exec, oryn-toggle expand
 
-# Oryn - Media Controls
+# Media controls
 bind = SUPER, P, exec, oryn-toggle play
 bind = SUPER, PERIOD, exec, oryn-toggle next
 bind = SUPER, COMMA, exec, oryn-toggle prev
 
-# Oryn - Theme Switching (v1.0)
-bind = SUPER_SHIFT, T, exec, oryn-toggle set-theme nebula
-bind = SUPER_CTRL, T, exec, oryn-toggle set-theme octane
+# Themes
+bind = SUPER_SHIFT, T, exec, oryn-toggle set-theme tokyo-night
+bind = SUPER_CTRL, T, exec, oryn-toggle set-theme catppuccin-mocha
 
-# Oryn - Position Switching (v1.0)
+# Position
 bind = SUPER_SHIFT, LEFT, exec, oryn-toggle set-position left
 bind = SUPER_SHIFT, RIGHT, exec, oryn-toggle set-position right
 bind = SUPER_SHIFT, UP, exec, oryn-toggle set-position top
 bind = SUPER_SHIFT, DOWN, exec, oryn-toggle set-position bottom
 ```
 
-Reload: `hyprctl reload`
+Reload with `hyprctl reload`.
 
 ### Niri
 
@@ -454,19 +300,19 @@ Add to `~/.config/niri/config.kdl`:
 
 ```kdl
 binds {
-    // Window Controls
+    // Window controls
     MOD+SHIFT+M { spawn-sh "oryn-toggle visibility"; }
     MOD+M { spawn-sh "oryn-toggle expand"; }
-    
-    // Media Controls
+
+    // Media controls
     MOD+P { spawn-sh "oryn-toggle play"; }
     MOD+PERIOD { spawn-sh "oryn-toggle next"; }
     MOD+COMMA { spawn-sh "oryn-toggle prev"; }
-    
-    // Theme Switching (v1.0)
-    MOD+SHIFT+T { spawn-sh "oryn-toggle set-theme nebula"; }
-    
-    // Position Switching (v1.0)
+
+    // Themes
+    MOD+SHIFT+T { spawn-sh "oryn-toggle set-theme rose-pine"; }
+
+    // Position
     MOD+SHIFT+LEFT { spawn-sh "oryn-toggle set-position left"; }
     MOD+SHIFT+RIGHT { spawn-sh "oryn-toggle set-position right"; }
     MOD+SHIFT+UP { spawn-sh "oryn-toggle set-position top"; }
@@ -474,145 +320,111 @@ binds {
 }
 ```
 
-Reload: `niri msg action reload-config`
+Reload with `niri msg action reload-config`.
 
 ### Sway
 
 Add to `~/.config/sway/config`:
 
 ```conf
-# Window Controls
+# Window controls
 bindsym $mod+Shift+M exec oryn-toggle visibility
 bindsym $mod+M exec oryn-toggle expand
 
-# Media Controls
+# Media controls
 bindsym $mod+P exec oryn-toggle play
 bindsym $mod+period exec oryn-toggle next
 bindsym $mod+comma exec oryn-toggle prev
 
-# Theme Switching (v1.0)
-bindsym $mod+Shift+T exec oryn-toggle set-theme nebula
+# Themes
+bindsym $mod+Shift+T exec oryn-toggle set-theme tokyo-night
 
-# Position Switching (v1.0)
+# Position
 bindsym $mod+Shift+Left exec oryn-toggle set-position left
 bindsym $mod+Shift+Right exec oryn-toggle set-position right
 bindsym $mod+Shift+Up exec oryn-toggle set-position top
 bindsym $mod+Shift+Down exec oryn-toggle set-position bottom
 ```
 
-Reload: `swaymsg reload`
-
-### Keybind Demo
-
-https://github.com/user-attachments/assets/5bd27ec4-6b51-46fb-bf6e-fcb3cb3252b1
+Reload with `swaymsg reload`.
 
 ### Auto-start
 
-**Hyprland:**
+Hyprland:
+
 ```conf
 exec-once = oryn
 ```
 
-**Niri:**
+Niri:
+
 ```kdl
 spawn-at-startup "oryn"
 ```
 
-## Gaming Support
+Sway:
 
-Control your music during gameplay without touching the mouse!
-
-- ✅ Works during active gameplay
-- ✅ No mouse needed
-- ✅ Works when hidden
-- ✅ Instant response
-
-**Tested Games:** Terraria, Cuphead, Fallout New Vegas
-
-<img width="1366" height="768" alt="2026-02-15 13-24-28" src="https://github.com/user-attachments/assets/935e4124-3b14-4a39-afb6-bae5a1251de6" />
+```conf
+exec oryn
+```
 
 ## Troubleshooting
 
-### Black box around Oryn (Hyprland)
+### Black box around Oryn in Hyprland
 
-Add to `hyprland.conf`:
+Add this to `hyprland.conf`:
+
 ```conf
 layerrule = noblur, oryn
+layerrule = noblur, oryn-autohide
 layerrule = noblur, oryn-notification
 ```
 
-### Theme/Position changes not working
+### Themes or position changes do not work
 
-1. Ensure Oryn is running
-2. Test manually: `oryn-toggle set-theme nebula`
-3. For AUR users: First theme change creates `~/.local/share/oryn/`
+1. Make sure Oryn is running.
+2. Test the command directly, for example `oryn-toggle set-theme nebula`.
+3. Check that `~/.local/share/oryn/themes/` exists and contains the theme CSS files.
 
-### Other Issues
+### Other issues
 
-See [GitHub Issues](https://github.com/T-Onix/Oryn/issues) for common problems and solutions.
+Open an issue at [GitHub Issues](https://github.com/T-Onix/Oryn/issues).
 
-## Technical Details
+## Technical details
 
-- **Language:** C
-- **GUI:** GTK4
-- **Layer Shell:** gtk4-layer-shell
-- **Audio:** PulseAudio
-- **IPC:** D-Bus (MPRIS2)
-- **Memory:** ~80-95MB RAM (base), ~100-110MB with visualizer
-- **CPU:** <0.3% idle, <2% with visualizer
+- Language: C
+- GUI: GTK4
+- Layer shell: gtk4-layer-shell
+- Audio: PulseAudio
+- IPC: D-Bus and MPRIS2
+- Memory: about 80-95 MB base, around 100-110 MB with visualizer
+- CPU: under 0.3% idle, under 2% with visualizer
 
-### File Paths
+### File paths
 
-**System Install (AUR):**
-- Binary: `/usr/bin/oryn`
-- System resources: `/usr/share/oryn/`
-- System themes: `/usr/share/oryn/themes/`
-- User themes: `~/.local/share/oryn/themes/`
-- User CSS: `~/.local/share/oryn/style.css`
+Local install paths:
 
-**Local Install:**
 - Binary: `~/.local/bin/oryn`
+- Toggle script: `~/.local/bin/oryn-toggle`
 - Resources: `~/.local/share/oryn/`
 - Themes: `~/.local/share/oryn/themes/`
-
-**Config:** `~/.config/oryn/config.conf`
-
-## Changelog
-
-### v1.0 (STABLE - Latest)
-- **NEW:** Theme system with 14 pre-made themes
-- **NEW:** Dynamic position switching
-- **NEW:** Custom theme support
-- **NEW:** Smooth animations for all changes
-- **NEW:** `set-theme` and `set-position` commands
-- Improved path handling for AUR/local installs
-- User themes override system themes
-- **STABLE RELEASE** - Production ready!
+- CSS: `~/.local/share/oryn/style.css`
+- Config: `~/.config/oryn/config.conf`
 
 ## Contributing
 
-Contributions welcome!
-- [GitHub Issues](https://github.com/T-Onix/Oryn/issues) - Report bugs
-- [GitHub Discussions](https://github.com/T-Onix/Oryn/discussions) - Feature requests
-- [r/oryn](https://www.reddit.com/r/oryn/) - Share themes and rices
+Issues and pull requests are welcome. If you make a theme you want to share, open a discussion or issue with the CSS file.
+
+- [GitHub Issues](https://github.com/T-Onix/Oryn/issues)
+- [GitHub Discussions](https://github.com/T-Onix/Oryn/discussions)
 
 ## License
 
-Open source. Free to use, modify, and distribute.
+GNU General Public License v3.0. See [LICENSE](LICENSE).
 
 ## Acknowledgments
 
 - Built with [GTK4](https://gtk.org/)
 - Uses [gtk4-layer-shell](https://github.com/wmww/gtk-layer-shell)
-- Audio via [PulseAudio](https://www.freedesktop.org/wiki/Software/PulseAudio/)
+- Audio through [PulseAudio](https://www.freedesktop.org/wiki/Software/PulseAudio/)
 - Inspired by [waybar](https://github.com/Alexays/Waybar)
-
-## Support
-
-- **Issues:** [GitHub Issues](https://github.com/T-Onix/Oryn/issues)
-- **Discussions:** [GitHub Discussions](https://github.com/T-Onix/Oryn/discussions)
-- **Subreddit:** [r/oryn](https://www.reddit.com/r/oryn/)
-
-## Stargazers
-
-[![Star History Chart](https://api.star-history.com/svg?repos=T-Onix/Oryn&type=Timeline)](https://star-history.com/#T-Onix/Oryn&Timeline)

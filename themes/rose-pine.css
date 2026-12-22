@@ -1,0 +1,91 @@
+/* ========================================
+   Oryn - Rose Pine Theme
+   Moody dark palette with rose, iris, and foam accents
+   ======================================== */
+
+:root {
+    --bg-primary: rgba(25, 23, 36, 0.78);
+    --bg-secondary: rgba(31, 29, 46, 0.78);
+    --bg-album-cover: rgba(38, 35, 58, 0.85);
+    --bg-album-secondary: rgba(52, 49, 72, 0.85);
+
+    --btn-default: rgba(110, 106, 134, 0.85);
+    --btn-default-secondary: rgba(92, 88, 116, 0.85);
+    --btn-default-hover: rgba(144, 140, 170, 0.92);
+    --btn-default-hover-secondary: rgba(126, 122, 152, 0.92);
+
+    --btn-play: rgba(235, 111, 146, 0.95);
+    --btn-play-secondary: rgba(220, 100, 135, 0.95);
+    --btn-play-hover: rgba(246, 140, 168, 0.98);
+    --btn-play-hover-secondary: rgba(235, 188, 186, 0.98);
+    --btn-play-active: rgba(214, 92, 126, 0.95);
+    --btn-play-active-secondary: rgba(200, 82, 116, 0.95);
+
+    --btn-expand: rgba(156, 207, 216, 0.95);
+    --btn-expand-secondary: rgba(140, 190, 200, 0.95);
+    --btn-expand-hover: rgba(196, 167, 231, 0.98);
+    --btn-expand-hover-secondary: rgba(235, 188, 186, 0.98);
+    --btn-expand-active: rgba(120, 180, 190, 0.95);
+    --btn-expand-active-secondary: rgba(105, 165, 176, 0.95);
+
+    --progress-bg: rgba(38, 35, 58, 0.3);
+    --progress-fill-start: rgba(235, 111, 146, 0.95);
+    --progress-fill-end: rgba(196, 167, 231, 0.95);
+
+    --handle-color: rgba(235, 111, 146, 0.98);
+    --handle-hover: rgba(235, 188, 186, 1.0);
+    --handle-border: rgba(235, 111, 146, 0.5);
+    --handle-shadow: rgba(235, 111, 146, 0.7);
+
+    --text-primary: rgba(224, 222, 244, 0.95);
+    --text-secondary: rgba(200, 196, 224, 0.85);
+    --text-tertiary: rgba(144, 140, 170, 0.75);
+    --text-muted: rgba(110, 106, 134, 0.65);
+
+    --border-primary: rgba(64, 61, 82, 0.4);
+    --border-button: rgba(82, 79, 103, 0.35);
+    --border-button-hover: rgba(110, 106, 134, 0.5);
+    --border-play: rgba(235, 111, 146, 0.4);
+    --border-play-hover: rgba(235, 188, 186, 0.55);
+    --border-expand: rgba(156, 207, 216, 0.4);
+    --border-expand-hover: rgba(196, 167, 231, 0.55);
+
+    --shadow-default: rgba(10, 9, 16, 0.65);
+    --shadow-button: rgba(10, 9, 16, 0.5);
+    --shadow-play: rgba(235, 111, 146, 0.55);
+    --shadow-play-hover: rgba(235, 188, 186, 0.8);
+    --shadow-expand: rgba(156, 207, 216, 0.45);
+    --shadow-expand-hover: rgba(196, 167, 231, 0.7);
+    --shadow-focus: rgba(196, 167, 231, 0.75);
+
+    --border-radius-container: 100px;
+    --border-radius-section: 20px;
+    --border-radius-album: 16px;
+    --border-radius-button: 50%;
+    --border-radius-progress: 2px;
+    --padding-container: 12px;
+    --padding-section: 16px;
+}
+
+.visualizer-bar {
+    background: linear-gradient(180deg,
+        rgba(235, 188, 186, 0.98),
+        rgba(196, 167, 231, 0.98),
+        rgba(156, 207, 216, 0.98));
+    border-radius: 0px;
+    transition: all 0.05s ease-out;
+    margin: 0px;
+    min-width: 1px;
+    min-height: 3px;
+    box-shadow: 0 0 16px rgba(235, 111, 146, 0.7),
+                0 0 10px rgba(196, 167, 231, 0.6);
+}
+
+.vertical-display-label {
+    font-family: 'VT323', monospace;
+    font-size: 28px;
+    font-weight: bold;
+    color: rgba(235, 188, 186, 0.98);
+    letter-spacing: 0px;
+    line-height: 1.2;
+}
