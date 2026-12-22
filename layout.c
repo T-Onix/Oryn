@@ -36,6 +36,10 @@ gchar *default_config =
     "# Exclusive zone: 0 = respect other surfaces, -1 = overlap everything\n"
     "exclusive_zone = 0\n"
     "\n"
+    "# Auto-hide the dock after 10 seconds of inactivity\n"
+    "# Options: on, off\n"
+    "auto_hide = on\n"
+    "\n"
     "[MusicPlayer]\n"
     "# Comma-separated list of preferred music players (first = highest priority)\n"
     "# HyprWave will search for these in order and latch onto the first one found\n"
@@ -84,6 +88,7 @@ config->edge = EDGE_RIGHT;
 config->margin = 10;
 config->layer = GTK_LAYER_SHELL_LAYER_OVERLAY;
 config->exclusive_zone = 0;
+config->auto_hide = TRUE;
 config->toggle_visibility_bind = g_strdup("Super+Shift+M");
 config->toggle_expand_bind = g_strdup("Super+M");
 config->notifications_enabled = TRUE;
@@ -136,6 +141,20 @@ config->player_preference_count = 0;            // NEW
             config->exclusive_zone = ez_val;
         }
         g_clear_error(&ez_err);
+
+        gchar *auto_hide_str = g_key_file_get_string(keyfile, "General", "auto_hide", NULL);
+        if (auto_hide_str) {
+            gchar *value = g_ascii_strdown(g_strstrip(auto_hide_str), -1);
+            if (g_strcmp0(value, "off") == 0 || g_strcmp0(value, "false") == 0 ||
+                g_strcmp0(value, "0") == 0 || g_strcmp0(value, "no") == 0) {
+                config->auto_hide = FALSE;
+            } else if (g_strcmp0(value, "on") == 0 || g_strcmp0(value, "true") == 0 ||
+                       g_strcmp0(value, "1") == 0 || g_strcmp0(value, "yes") == 0) {
+                config->auto_hide = TRUE;
+            }
+            g_free(value);
+            g_free(auto_hide_str);
+        }
 
         // Load Keybinds section (optional)
         gchar *vis_bind = g_key_file_get_string(keyfile, "Keybinds", "toggle_visibility", NULL);
@@ -260,6 +279,7 @@ gboolean now_playing = g_key_file_get_boolean(keyfile, "Notifications", "now_pla
             config->edge == EDGE_LEFT ? "left" :
             config->edge == EDGE_TOP ? "top" : "bottom",
             config->is_vertical ? "vertical" : "horizontal");
+    g_print("Auto-hide: %s\n", config->auto_hide ? "on" : "off");
     
     return config;
 }

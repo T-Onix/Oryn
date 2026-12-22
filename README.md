@@ -114,6 +114,7 @@ https://github.com/user-attachments/assets/c4e84d3c-c93f-4bfe-b5e9-f7888b3b8b53
 - **Media Control Keybinds** - Direct keyboard shortcuts for play/pause, next, previous
 - **Expandable Panel** - Toggle to reveal detailed track information with a scrolling track title
 - **Immersive View** - Open a larger player with artwork, visualizer, searchable queue list, and MPD track switching; click outside or press Esc to compact
+- **Auto-Hide Dock** - Hides after 10 seconds of inactivity; hover over the dock area on the screen edge to reveal it
 - **Volume Control** - Double-click album cover to show/hide volume slider
 - **Audio Visualizer** - Real-time audio visualization with idle mode animation
 - **Dot Matrix Display** - 8-bit style scrolling text for vertical layouts
@@ -328,6 +329,11 @@ layer = top
 # 0 = respect other surfaces' reserved space (e.g. waybar)
 # -1 = overlap everything, ignore other surfaces' exclusive zones
 exclusive_zone = 0
+
+# Auto-hide the dock after 10 seconds of inactivity
+# Options: on, off
+# Hover the dock area at the screen edge to reveal it again
+auto_hide = on
 
 [Notifications]
 enabled = true

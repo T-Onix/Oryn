@@ -567,6 +567,10 @@ overlay {
 }
 
 
+.auto-hide-sensor {
+    background: transparent;
+}
+
 .view-backdrop {
     background: transparent;
 }

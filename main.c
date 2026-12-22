@@ -16,12 +16,18 @@
 #include "vertical_display.h"
 #include "morph-animation-system.h" 
 
+#define AUTO_HIDE_DELAY_SECONDS 10
+
 typedef struct {
     GtkWidget *window;
     GtkWidget *window_revealer;
     GtkWidget *window_overlay;
     GtkWidget *view_backdrop;
     gboolean capture_active;
+    GtkWidget *auto_hide_sensor;
+    gint64 auto_hide_sensor_shown_at;
+    guint auto_hide_timer;
+    gboolean auto_hidden;
     GtkWidget *revealer;
     GtkWidget *play_icon;
     GtkWidget *expand_icon;
@@ -139,6 +145,7 @@ static void marquee_reset(GtkWidget *widget);
 static void set_capture_mode(AppState *state, gboolean enabled);
 static void set_expanded_state(AppState *state, gboolean expanded);
 static void sync_ghost_button_icons(AppState *state);
+static void reset_auto_hide_timer(AppState *state);
 
 // Helper to re-enable CSS transitions after animation
 static gboolean re_enable_transitions(gpointer user_data) {
@@ -464,6 +471,124 @@ static void set_capture_mode(AppState *state, gboolean enabled) {
     gtk_widget_queue_resize(state->window);
 }
 
+static void hide_auto_hide_sensor(AppState *state) {
+    if (state && state->auto_hide_sensor) {
+        gtk_widget_set_visible(state->auto_hide_sensor, FALSE);
+    }
+}
+
+static void show_auto_hide_sensor(AppState *state) {
+    if (!state || !state->auto_hide_sensor) return;
+    state->auto_hide_sensor_shown_at = g_get_monotonic_time();
+    gtk_widget_set_visible(state->auto_hide_sensor, TRUE);
+    gtk_window_present(GTK_WINDOW(state->auto_hide_sensor));
+    g_print("Auto-hide hover sensor shown\n");
+}
+
+static void auto_hide_reveal_dock(AppState *state) {
+    if (!state || !state->auto_hidden) return;
+    state->auto_hidden = FALSE;
+    hide_auto_hide_sensor(state);
+    if (!state->is_visible) return;
+
+    gtk_widget_set_visible(state->window, TRUE);
+    gtk_revealer_set_reveal_child(GTK_REVEALER(state->window_revealer), TRUE);
+    reset_idle_timer(state);
+    reset_auto_hide_timer(state);
+    g_print("Auto-hide dock revealed\n");
+}
+
+static gboolean auto_hide_timeout_cb(gpointer user_data) {
+    AppState *state = (AppState *)user_data;
+    state->auto_hide_timer = 0;
+    if (!state->layout->auto_hide || !state->is_visible || state->auto_hidden ||
+        state->is_expanded || state->is_immersive_view || state->capture_active) {
+        return G_SOURCE_REMOVE;
+    }
+
+    state->auto_hidden = TRUE;
+    if (state->idle_timer > 0) {
+        g_source_remove(state->idle_timer);
+        state->idle_timer = 0;
+    }
+    if (state->volume && state->volume->is_showing) {
+        volume_hide(state->volume);
+    }
+    gtk_revealer_set_reveal_child(GTK_REVEALER(state->window_revealer), FALSE);
+    g_print("Auto-hiding dock\n");
+    return G_SOURCE_REMOVE;
+}
+
+static void reset_auto_hide_timer(AppState *state) {
+    if (!state) return;
+    if (state->auto_hide_timer > 0) {
+        g_source_remove(state->auto_hide_timer);
+        state->auto_hide_timer = 0;
+    }
+    if (!state->layout || !state->layout->auto_hide || !state->is_visible || state->auto_hidden ||
+        state->is_expanded || state->is_immersive_view || state->capture_active) {
+        return;
+    }
+    state->auto_hide_timer = g_timeout_add_seconds(AUTO_HIDE_DELAY_SECONDS,
+                                                    auto_hide_timeout_cb, state);
+}
+
+static void on_auto_hide_sensor_enter(GtkEventControllerMotion *controller, gdouble x, gdouble y,
+                                      gpointer user_data) {
+    (void)controller; (void)x; (void)y;
+    AppState *state = (AppState *)user_data;
+    // Ignore the enter emitted when the sensor maps under a resting cursor.
+    if (g_get_monotonic_time() - state->auto_hide_sensor_shown_at < 200000) return;
+    auto_hide_reveal_dock(state);
+}
+
+static void on_auto_hide_sensor_motion(GtkEventControllerMotion *controller, gdouble x, gdouble y,
+                                       gpointer user_data) {
+    (void)controller; (void)x; (void)y;
+    auto_hide_reveal_dock((AppState *)user_data);
+}
+
+static void create_auto_hide_sensor(GtkApplication *app, AppState *state) {
+    if (!state->layout->auto_hide) return;
+
+    GtkWidget *sensor = gtk_application_window_new(app);
+    state->auto_hide_sensor = sensor;
+    gtk_window_set_decorated(GTK_WINDOW(sensor), FALSE);
+    gtk_window_set_resizable(GTK_WINDOW(sensor), FALSE);
+    gtk_window_set_title(GTK_WINDOW(sensor), "HyprWave Auto Hide");
+    gtk_widget_add_css_class(sensor, "auto-hide-sensor");
+
+    gtk_layer_init_for_window(GTK_WINDOW(sensor));
+    gtk_layer_set_layer(GTK_WINDOW(sensor), state->layout->layer);
+    gtk_layer_set_namespace(GTK_WINDOW(sensor), "hyprwave-autohide");
+    layout_setup_window_anchors(GTK_WINDOW(sensor), state->layout);
+    gtk_layer_set_margin(GTK_WINDOW(sensor), GTK_LAYER_SHELL_EDGE_LEFT, 0);
+    gtk_layer_set_margin(GTK_WINDOW(sensor), GTK_LAYER_SHELL_EDGE_RIGHT, 0);
+    gtk_layer_set_margin(GTK_WINDOW(sensor), GTK_LAYER_SHELL_EDGE_TOP, 0);
+    gtk_layer_set_margin(GTK_WINDOW(sensor), GTK_LAYER_SHELL_EDGE_BOTTOM, 0);
+    gtk_layer_set_exclusive_zone(GTK_WINDOW(sensor), -1);
+    gtk_layer_set_keyboard_mode(GTK_WINDOW(sensor), GTK_LAYER_SHELL_KEYBOARD_MODE_NONE);
+
+    if (state->layout->is_vertical) {
+        gtk_window_set_default_size(GTK_WINDOW(sensor), 80, 280);
+    } else {
+        gtk_window_set_default_size(GTK_WINDOW(sensor), 320, 80);
+    }
+
+    GtkWidget *box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
+    gtk_widget_set_hexpand(box, TRUE);
+    gtk_widget_set_vexpand(box, TRUE);
+    gtk_widget_add_css_class(box, "auto-hide-sensor");
+    GtkEventController *motion = gtk_event_controller_motion_new();
+    g_signal_connect(motion, "enter", G_CALLBACK(on_auto_hide_sensor_enter), state);
+    g_signal_connect(motion, "motion", G_CALLBACK(on_auto_hide_sensor_motion), state);
+    gtk_widget_add_controller(box, GTK_EVENT_CONTROLLER(motion));
+    gtk_window_set_child(GTK_WINDOW(sensor), box);
+
+    gtk_widget_realize(sensor);
+    gtk_widget_set_visible(sensor, FALSE);
+}
+
 // FIXED: Smooth contract animation callback
 static void on_revealer_transition_done(GObject *revealer_obj, GParamSpec *pspec, gpointer user_data) {
     AppState *state = (AppState *)user_data;
@@ -490,6 +615,11 @@ static void on_window_hide_complete(GObject *revealer, GParamSpec *pspec, gpoint
     if (!gtk_revealer_get_child_revealed(GTK_REVEALER(state->window_revealer))) {
         set_capture_mode(state, FALSE);
         gtk_widget_set_visible(state->window, FALSE);
+        if (state->auto_hidden && state->is_visible) {
+            show_auto_hide_sensor(state);
+        } else {
+            hide_auto_hide_sensor(state);
+        }
     }
 }
 
@@ -499,6 +629,14 @@ static gboolean handle_sigusr1(gpointer user_data) {
     
     if (!global_state->is_visible) {
         // HIDE
+        if (global_state->auto_hide_timer > 0) {
+            g_source_remove(global_state->auto_hide_timer);
+            global_state->auto_hide_timer = 0;
+        }
+        if (global_state->auto_hidden) {
+            global_state->auto_hidden = FALSE;
+            hide_auto_hide_sensor(global_state);
+        }
         if (global_state->is_immersive_view) {
             immersive_view_set_open(global_state, FALSE);
         }
@@ -523,6 +661,7 @@ static gboolean handle_sigusr1(gpointer user_data) {
         gtk_revealer_set_reveal_child(GTK_REVEALER(global_state->window_revealer), FALSE);
     } else {
         // SHOW
+        hide_auto_hide_sensor(global_state);
         gtk_widget_set_visible(global_state->window, TRUE);
         gtk_revealer_set_reveal_child(GTK_REVEALER(global_state->window_revealer), TRUE);
         
@@ -552,6 +691,7 @@ static gboolean handle_sigusr1(gpointer user_data) {
                     enter_idle_mode, global_state);
             }
         }
+        reset_auto_hide_timer(global_state);
     }
     return G_SOURCE_CONTINUE;
 }
@@ -560,6 +700,7 @@ static gboolean handle_sigusr1(gpointer user_data) {
 static gboolean handle_sigusr2(gpointer user_data) {
     if (!global_state) return G_SOURCE_CONTINUE;
     if (!global_state->is_visible) return G_SOURCE_CONTINUE;
+    if (global_state->auto_hidden) auto_hide_reveal_dock(global_state);
     if (global_state->is_immersive_view) {
         immersive_view_set_open(global_state, FALSE);
         return G_SOURCE_CONTINUE;
@@ -1061,6 +1202,7 @@ static gboolean on_mouse_motion(GtkEventControllerMotion *controller,
                                  gpointer user_data) {
     AppState *state = (AppState *)user_data;
     reset_idle_timer(state);
+    reset_auto_hide_timer(state);
     return FALSE;
 }
 
@@ -1444,6 +1586,7 @@ static void immersive_view_set_open(AppState *state, gboolean open) {
         if (state->is_expanded) set_expanded_state(state, FALSE);
         if (!state->is_expanded) reset_idle_timer(state);
     }
+    reset_auto_hide_timer(state);
 }
 
 static void on_immersive_view_clicked(GtkButton *button, gpointer user_data) {
@@ -2219,6 +2362,7 @@ static void set_expanded_state(AppState *state, gboolean expanded) {
                                                        enter_idle_mode, state);
         }
     }
+    reset_auto_hide_timer(state);
 }
 
 static void on_backdrop_pressed(GtkGestureClick *gesture, int n_press, double x, double y, gpointer user_data) {
@@ -2264,6 +2408,7 @@ static void on_album_double_click(GtkGestureClick *gesture,
             g_print("Volume control hidden via double-click\n");
         } else {
             volume_show(state->volume);
+            reset_auto_hide_timer(state);
             g_print("Volume control activated via double-click\n");
         }
     }
@@ -2804,6 +2949,8 @@ if (state->layout->is_vertical) {
     
 // Around line 950, replace the motion controller setup with:
 
+    create_auto_hide_sensor(app, state);
+
     if (state->layout->is_vertical && state->vertical_display) {
         GtkEventController *motion_controller = gtk_event_controller_motion_new();
         g_signal_connect(motion_controller, "motion", G_CALLBACK(on_mouse_motion), state);
@@ -2858,6 +3005,7 @@ if (state->layout->is_vertical) {
                state->layout->visualizer_idle_timeout > 0) {
         reset_idle_timer(state);
     }
+    reset_auto_hide_timer(state);
     
     // Connect shutdown callback for cleanup
     g_signal_connect(app, "shutdown", G_CALLBACK(on_shutdown), state);
@@ -2879,6 +3027,10 @@ static void on_shutdown(GtkApplication *app, gpointer user_data) {
     if (state->idle_timer > 0) {
         g_source_remove(state->idle_timer);
         state->idle_timer = 0;
+    }
+    if (state->auto_hide_timer > 0) {
+        g_source_remove(state->auto_hide_timer);
+        state->auto_hide_timer = 0;
     }
     if (state->morph_tick_id > 0) {
         gtk_widget_remove_tick_callback(state->control_bar_container, state->morph_tick_id);

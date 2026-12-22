@@ -16,6 +16,7 @@ typedef struct {
     int margin;
     GtkLayerShellLayer layer;
     int exclusive_zone;
+    gboolean auto_hide;
     gboolean is_vertical;
     gchar *toggle_visibility_bind;
     gchar *toggle_expand_bind;
