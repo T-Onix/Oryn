@@ -1,13 +1,13 @@
 CC = gcc
 CFLAGS = `pkg-config --cflags gtk4 gtk4-layer-shell-0`
 LIBS = `pkg-config --libs gtk4 gtk4-layer-shell-0 gio-2.0 gdk-pixbuf-2.0 libpulse` -lm
-TARGET = hyprwave
+TARGET = oryn
 SRC = main.c layout.c paths.c notification.c art.c volume.c visualizer.c vertical_display.c morph-animation-system.c
 
 # Installation paths
 PREFIX ?= $(HOME)/.local
 BINDIR = $(PREFIX)/bin
-DATADIR = $(PREFIX)/share/hyprwave
+DATADIR = $(PREFIX)/share/oryn
 
 all: $(TARGET)
 
@@ -18,10 +18,10 @@ clean:
 	rm -f $(TARGET)
 
 install: $(TARGET)
-	@echo "Installing HyprWave to $(PREFIX)..."
+	@echo "Installing Oryn to $(PREFIX)..."
 	install -Dm755 $(TARGET) $(BINDIR)/$(TARGET)
-	cp hyprwave-toggle.sh $(BINDIR)/hyprwave-toggle
-	chmod +x $(BINDIR)/hyprwave-toggle
+	cp oryn-toggle.sh $(BINDIR)/oryn-toggle
+	chmod +x $(BINDIR)/oryn-toggle
 	install -Dm644 style.css $(DATADIR)/style.css
 	install -Dm644 style-layout.css $(DATADIR)/style-layout.css
 	@mkdir -p $(DATADIR)/icons
@@ -40,19 +40,19 @@ install: $(TARGET)
 	install -m644 icons/volume-high.svg $(DATADIR)/icons/
 	@mkdir -p $(DATADIR)/themes
 	install -m644 themes/*.css $(DATADIR)/themes/
-	mkdir -p $(HOME)/.local/share/fonts/hyprwave
-	cp fonts/VT323-Regular.ttf $(HOME)/.local/share/fonts/hyprwave/
-	fc-cache -f $(HOME)/.local/share/fonts/hyprwave
+	mkdir -p $(HOME)/.local/share/fonts/oryn
+	cp fonts/VT323-Regular.ttf $(HOME)/.local/share/fonts/oryn/
+	fc-cache -f $(HOME)/.local/share/fonts/oryn
 	@echo "Installation complete!"
 	@echo "Files installed to: $(DATADIR)"
 	@echo "Binary installed to: $(BINDIR)/$(TARGET)"
 	@echo ""
-	@echo "Run 'hyprwave' to start"
+	@echo "Run 'oryn' to start"
 
 uninstall:
-	@echo "Uninstalling HyprWave..."
+	@echo "Uninstalling Oryn..."
 	rm -f $(BINDIR)/$(TARGET)
-	rm -f $(BINDIR)/hyprwave-toggle
+	rm -f $(BINDIR)/oryn-toggle
 	rm -rf $(DATADIR)
 	@echo "Uninstall complete!"
 

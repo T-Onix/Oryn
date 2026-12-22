@@ -1,14 +1,14 @@
-# hyprwave - v1.1 (STABLE)
+# oryn - v1.1 (STABLE)
 
 A sleek, modern music control bar for Wayland compositors (Hyprland, Niri, Sway, etc.) with MPRIS integration, 14 built-in themes, and dynamic customization.
 
-hyprwave is officially complete!
+oryn is officially complete!
 
 **NEW in v1.0:** Dynamic position switching, theme system with 14 pre-made themes, smooth animations for all changes!
 
 Built and primarily tested on Niri, for all Wayland compositors that support GTK4 and GTK4-layer-shell.
 
-Check out the subreddit for posting your rices, themes, favorite albums -> https://www.reddit.com/r/hyprwave/
+Check out the subreddit for posting your rices, themes, favorite albums -> https://www.reddit.com/r/oryn/
 
 # Your Control Bar, Your Imagination
 
@@ -18,11 +18,11 @@ Check out the subreddit for posting your rices, themes, favorite albums -> https
 
 <img width="240" height="314" alt="image" src="https://github.com/user-attachments/assets/7085b6b7-35d6-4cb7-8256-875929546b42" />
 
-Style hyprwave to your taste with 14 built-in themes, or create your own!
+Style oryn to your taste with 14 built-in themes, or create your own!
 
 ## Built-in Themes
 
-HyprWave v1.0 includes 14 stunning themes:
+Oryn v1.0 includes 14 stunning themes:
 
 - **mystic-portal** - Purple/pink portal with blue depths (default)
 - **nebula** - Deep space with orange stars and teal nebulae
@@ -39,7 +39,7 @@ HyprWave v1.0 includes 14 stunning themes:
 - **neo-lights** - Dark base with multi-color neon accents
 - **deathstar** - Dark smoky with silver/cyan racing aesthetic
 
-Switch instantly with `hyprwave-toggle set-theme <name>`!
+Switch instantly with `oryn-toggle set-theme <name>`!
 
 ## OCTANE THEME 
 
@@ -104,7 +104,7 @@ https://github.com/user-attachments/assets/c4e84d3c-c93f-4bfe-b5e9-f7888b3b8b53
 ## Features
 
 - **14 Built-in Themes** - From minimalist to vibrant, switch themes instantly (NEW in v1.0)
-- **Dynamic Position Switching** - Move HyprWave to any edge on-the-fly (NEW in v1.0)
+- **Dynamic Position Switching** - Move Oryn to any edge on-the-fly (NEW in v1.0)
 - **Custom Theme Support** - Create and share your own themes easily (NEW in v1.0)
 - **Elegant Design** - Glassmorphic UI with smooth animations
 - **MPRIS Integration** - Works with Spotify, VLC, and any MPRIS-compatible player
@@ -131,13 +131,13 @@ https://github.com/user-attachments/assets/c4e84d3c-c93f-4bfe-b5e9-f7888b3b8b53
 Switch between 14 beautiful pre-made themes instantly:
 
 ```bash
-hyprwave-toggle set-theme nebula      # Deep space theme
-hyprwave-toggle set-theme octane      # Minimalist black/white
-hyprwave-toggle set-theme glacier     # Icy blue and white
-hyprwave-toggle set-theme love-sick   # Hot pink neon
+oryn-toggle set-theme nebula      # Deep space theme
+oryn-toggle set-theme octane      # Minimalist black/white
+oryn-toggle set-theme glacier     # Icy blue and white
+oryn-toggle set-theme love-sick   # Hot pink neon
 ```
 
-HyprWave will smoothly slide out, apply the new theme, and slide back in with the new colors!
+Oryn will smoothly slide out, apply the new theme, and slide back in with the new colors!
 
 **Theme Features:**
 - Instant switching with smooth animations
@@ -155,13 +155,13 @@ https://github.com/user-attachments/assets/c3f54fad-f519-4b22-b707-e4f87544620e
 
 ### Dynamic Position Switching (NEW in v1.0)
 
-Move HyprWave to any edge without editing config files:
+Move Oryn to any edge without editing config files:
 
 ```bash
-hyprwave-toggle set-position left     # Move to left edge
-hyprwave-toggle set-position right    # Move to right edge
-hyprwave-toggle set-position top      # Move to top edge
-hyprwave-toggle set-position bottom   # Move to bottom edge
+oryn-toggle set-position left     # Move to left edge
+oryn-toggle set-position right    # Move to right edge
+oryn-toggle set-position top      # Move to top edge
+oryn-toggle set-position bottom   # Move to bottom edge
 ```
 
 Perfect for:
@@ -179,7 +179,7 @@ https://github.com/user-attachments/assets/25fbc88e-5ea7-4d47-835d-341270dfba24
 
 ### Audio Visualizer
 
-The visualizer captures your system audio playback and displays real-time frequency bars. After a configurable period of inactivity (default: 5 seconds), HyprWave automatically transitions from the control bar to an animated visualizer. Mouse movement restores the control buttons.
+The visualizer captures your system audio playback and displays real-time frequency bars. After a configurable period of inactivity (default: 5 seconds), Oryn automatically transitions from the control bar to an animated visualizer. Mouse movement restores the control buttons.
 
 Features:
 - Real-time audio frequency visualization
@@ -233,10 +233,10 @@ sudo dnf install gtk4-devel gtk4-layer-shell-devel pulseaudio-libs-devel glib-ne
 
 ### Arch(-based)
 
-HyprWave is available on the AUR! Install with:
+Oryn is available on the AUR! Install with:
 
 ```bash
-yay -S hyprwave
+yay -S oryn
 ```
 
 The AUR package includes all 14 themes and the latest stable release.
@@ -248,26 +248,26 @@ Installing the package:
 2. Add the package to your `configuration.nix` or `flake.nix`:
 ```nix
 let
-  hyprwave = pkgs.callPackage ./path/to/default.nix { };
+  oryn = pkgs.callPackage ./path/to/default.nix { };
 in
 ...
 environment.systemPackages = with pkgs; [
-  hyprwave
+  oryn
 ];
 ```
 3. Rebuild.
 
 Testing the package without installing:
 ```bash
-nix run github:shantanubaddar/hyprwave
+nix run github:T-Onix/Oryn
 ```
 
 ### Building from Source
 
 ```bash
 # Clone the repository
-git clone https://github.com/shantanubaddar/hyprwave.git
-cd hyprwave
+git clone https://github.com/T-Onix/Oryn.git
+cd oryn
 
 # Build and install
 make
@@ -275,21 +275,21 @@ make install
 ```
 
 The installer will:
-- Copy binary to `~/.local/bin/hyprwave`
-- Install resources to `~/.local/share/hyprwave/`
-- Install all 14 themes to `~/.local/share/hyprwave/themes/`
-- Install `hyprwave-toggle` script for keybinds
-- Create config at `~/.config/hyprwave/config.conf`
+- Copy binary to `~/.local/bin/oryn`
+- Install resources to `~/.local/share/oryn/`
+- Install all 14 themes to `~/.local/share/oryn/themes/`
+- Install `oryn-toggle` script for keybinds
+- Create config at `~/.config/oryn/config.conf`
 
 ## Usage
 
 ### Quick Start
 
-1. **Install and run HyprWave**: `hyprwave`
+1. **Install and run Oryn**: `oryn`
 2. **Start a music player** (Spotify, VLC, etc.)
 3. **Control your music** with on-screen controls or keybinds
-4. **Try different themes**: `hyprwave-toggle set-theme octane`
-5. **Change position**: `hyprwave-toggle set-position bottom`
+4. **Try different themes**: `oryn-toggle set-theme octane`
+5. **Change position**: `oryn-toggle set-position bottom`
 
 ### Supported Music Players
 
@@ -305,15 +305,15 @@ The installer will:
 
 ### Config File
 
-Edit `~/.config/hyprwave/config.conf`:
+Edit `~/.config/oryn/config.conf`:
 
 ```conf
-# HyprWave Configuration File
+# Oryn Configuration File
 
 [General]
-# Edge to anchor HyprWave to
+# Edge to anchor Oryn to
 # Options: right, left, top, bottom
-# Note: You can also change this on-the-fly with: hyprwave-toggle set-position <edge>
+# Note: You can also change this on-the-fly with: oryn-toggle set-position <edge>
 edge = right
 
 # Margin from the screen edge (in pixels)
@@ -367,35 +367,35 @@ Change themes instantly:
 
 ```bash
 # Try any of the 14 built-in themes
-hyprwave-toggle set-theme nebula
-hyprwave-toggle set-theme octane
-hyprwave-toggle set-theme midnight-city
-hyprwave-toggle set-theme glacier
+oryn-toggle set-theme nebula
+oryn-toggle set-theme octane
+oryn-toggle set-theme midnight-city
+oryn-toggle set-theme glacier
 
 # List all available themes
-hyprwave-toggle set-theme invalid  # Shows theme list
+oryn-toggle set-theme invalid  # Shows theme list
 ```
 
 ### Creating Custom Themes
 
 1. **Create themes directory (AUR users):**
    ```bash
-   mkdir -p ~/.local/share/hyprwave/themes
+   mkdir -p ~/.local/share/oryn/themes
    ```
 
 2. **Copy a template:**
    ```bash
    # AUR users
-   cp /usr/share/hyprwave/themes/mystic-portal.css ~/.local/share/hyprwave/themes/my-theme.css
+   cp /usr/share/oryn/themes/mystic-portal.css ~/.local/share/oryn/themes/my-theme.css
    
    # Local install users
-   cd ~/.local/share/hyprwave/themes
+   cd ~/.local/share/oryn/themes
    cp mystic-portal.css my-theme.css
    ```
 
 3. **Edit the CSS variables:**
    ```bash
-   nano ~/.local/share/hyprwave/themes/my-theme.css
+   nano ~/.local/share/oryn/themes/my-theme.css
    ```
    
    Customize the `:root` variables:
@@ -408,14 +408,14 @@ hyprwave-toggle set-theme invalid  # Shows theme list
 
 4. **Apply your theme:**
    ```bash
-   hyprwave-toggle set-theme my-theme
+   oryn-toggle set-theme my-theme
    ```
 
 ### Sharing Themes
 
 Share your custom themes with the community!
 
-1. Upload your `.css` file to [r/hyprwave](https://www.reddit.com/r/hyprwave/)
+1. Upload your `.css` file to [r/oryn](https://www.reddit.com/r/oryn/)
 2. Others can download and copy to their themes folder
 3. Popular themes may be included in future releases!
 
@@ -426,24 +426,24 @@ Share your custom themes with the community!
 Add to `~/.config/hypr/hyprland.conf`:
 
 ```conf
-# HyprWave - Window Controls
-bind = SUPER_SHIFT, M, exec, hyprwave-toggle visibility
-bind = SUPER, M, exec, hyprwave-toggle expand
+# Oryn - Window Controls
+bind = SUPER_SHIFT, M, exec, oryn-toggle visibility
+bind = SUPER, M, exec, oryn-toggle expand
 
-# HyprWave - Media Controls
-bind = SUPER, P, exec, hyprwave-toggle play
-bind = SUPER, PERIOD, exec, hyprwave-toggle next
-bind = SUPER, COMMA, exec, hyprwave-toggle prev
+# Oryn - Media Controls
+bind = SUPER, P, exec, oryn-toggle play
+bind = SUPER, PERIOD, exec, oryn-toggle next
+bind = SUPER, COMMA, exec, oryn-toggle prev
 
-# HyprWave - Theme Switching (v1.0)
-bind = SUPER_SHIFT, T, exec, hyprwave-toggle set-theme nebula
-bind = SUPER_CTRL, T, exec, hyprwave-toggle set-theme octane
+# Oryn - Theme Switching (v1.0)
+bind = SUPER_SHIFT, T, exec, oryn-toggle set-theme nebula
+bind = SUPER_CTRL, T, exec, oryn-toggle set-theme octane
 
-# HyprWave - Position Switching (v1.0)
-bind = SUPER_SHIFT, LEFT, exec, hyprwave-toggle set-position left
-bind = SUPER_SHIFT, RIGHT, exec, hyprwave-toggle set-position right
-bind = SUPER_SHIFT, UP, exec, hyprwave-toggle set-position top
-bind = SUPER_SHIFT, DOWN, exec, hyprwave-toggle set-position bottom
+# Oryn - Position Switching (v1.0)
+bind = SUPER_SHIFT, LEFT, exec, oryn-toggle set-position left
+bind = SUPER_SHIFT, RIGHT, exec, oryn-toggle set-position right
+bind = SUPER_SHIFT, UP, exec, oryn-toggle set-position top
+bind = SUPER_SHIFT, DOWN, exec, oryn-toggle set-position bottom
 ```
 
 Reload: `hyprctl reload`
@@ -455,22 +455,22 @@ Add to `~/.config/niri/config.kdl`:
 ```kdl
 binds {
     // Window Controls
-    MOD+SHIFT+M { spawn-sh "hyprwave-toggle visibility"; }
-    MOD+M { spawn-sh "hyprwave-toggle expand"; }
+    MOD+SHIFT+M { spawn-sh "oryn-toggle visibility"; }
+    MOD+M { spawn-sh "oryn-toggle expand"; }
     
     // Media Controls
-    MOD+P { spawn-sh "hyprwave-toggle play"; }
-    MOD+PERIOD { spawn-sh "hyprwave-toggle next"; }
-    MOD+COMMA { spawn-sh "hyprwave-toggle prev"; }
+    MOD+P { spawn-sh "oryn-toggle play"; }
+    MOD+PERIOD { spawn-sh "oryn-toggle next"; }
+    MOD+COMMA { spawn-sh "oryn-toggle prev"; }
     
     // Theme Switching (v1.0)
-    MOD+SHIFT+T { spawn-sh "hyprwave-toggle set-theme nebula"; }
+    MOD+SHIFT+T { spawn-sh "oryn-toggle set-theme nebula"; }
     
     // Position Switching (v1.0)
-    MOD+SHIFT+LEFT { spawn-sh "hyprwave-toggle set-position left"; }
-    MOD+SHIFT+RIGHT { spawn-sh "hyprwave-toggle set-position right"; }
-    MOD+SHIFT+UP { spawn-sh "hyprwave-toggle set-position top"; }
-    MOD+SHIFT+DOWN { spawn-sh "hyprwave-toggle set-position bottom"; }
+    MOD+SHIFT+LEFT { spawn-sh "oryn-toggle set-position left"; }
+    MOD+SHIFT+RIGHT { spawn-sh "oryn-toggle set-position right"; }
+    MOD+SHIFT+UP { spawn-sh "oryn-toggle set-position top"; }
+    MOD+SHIFT+DOWN { spawn-sh "oryn-toggle set-position bottom"; }
 }
 ```
 
@@ -482,22 +482,22 @@ Add to `~/.config/sway/config`:
 
 ```conf
 # Window Controls
-bindsym $mod+Shift+M exec hyprwave-toggle visibility
-bindsym $mod+M exec hyprwave-toggle expand
+bindsym $mod+Shift+M exec oryn-toggle visibility
+bindsym $mod+M exec oryn-toggle expand
 
 # Media Controls
-bindsym $mod+P exec hyprwave-toggle play
-bindsym $mod+period exec hyprwave-toggle next
-bindsym $mod+comma exec hyprwave-toggle prev
+bindsym $mod+P exec oryn-toggle play
+bindsym $mod+period exec oryn-toggle next
+bindsym $mod+comma exec oryn-toggle prev
 
 # Theme Switching (v1.0)
-bindsym $mod+Shift+T exec hyprwave-toggle set-theme nebula
+bindsym $mod+Shift+T exec oryn-toggle set-theme nebula
 
 # Position Switching (v1.0)
-bindsym $mod+Shift+Left exec hyprwave-toggle set-position left
-bindsym $mod+Shift+Right exec hyprwave-toggle set-position right
-bindsym $mod+Shift+Up exec hyprwave-toggle set-position top
-bindsym $mod+Shift+Down exec hyprwave-toggle set-position bottom
+bindsym $mod+Shift+Left exec oryn-toggle set-position left
+bindsym $mod+Shift+Right exec oryn-toggle set-position right
+bindsym $mod+Shift+Up exec oryn-toggle set-position top
+bindsym $mod+Shift+Down exec oryn-toggle set-position bottom
 ```
 
 Reload: `swaymsg reload`
@@ -510,12 +510,12 @@ https://github.com/user-attachments/assets/5bd27ec4-6b51-46fb-bf6e-fcb3cb3252b1
 
 **Hyprland:**
 ```conf
-exec-once = hyprwave
+exec-once = oryn
 ```
 
 **Niri:**
 ```kdl
-spawn-at-startup "hyprwave"
+spawn-at-startup "oryn"
 ```
 
 ## Gaming Support
@@ -533,23 +533,23 @@ Control your music during gameplay without touching the mouse!
 
 ## Troubleshooting
 
-### Black box around HyprWave (Hyprland)
+### Black box around Oryn (Hyprland)
 
 Add to `hyprland.conf`:
 ```conf
-layerrule = noblur, hyprwave
-layerrule = noblur, hyprwave-notification
+layerrule = noblur, oryn
+layerrule = noblur, oryn-notification
 ```
 
 ### Theme/Position changes not working
 
-1. Ensure HyprWave is running
-2. Test manually: `hyprwave-toggle set-theme nebula`
-3. For AUR users: First theme change creates `~/.local/share/hyprwave/`
+1. Ensure Oryn is running
+2. Test manually: `oryn-toggle set-theme nebula`
+3. For AUR users: First theme change creates `~/.local/share/oryn/`
 
 ### Other Issues
 
-See [GitHub Issues](https://github.com/shantanubaddar/hyprwave/issues) for common problems and solutions.
+See [GitHub Issues](https://github.com/T-Onix/Oryn/issues) for common problems and solutions.
 
 ## Technical Details
 
@@ -564,18 +564,18 @@ See [GitHub Issues](https://github.com/shantanubaddar/hyprwave/issues) for commo
 ### File Paths
 
 **System Install (AUR):**
-- Binary: `/usr/bin/hyprwave`
-- System resources: `/usr/share/hyprwave/`
-- System themes: `/usr/share/hyprwave/themes/`
-- User themes: `~/.local/share/hyprwave/themes/`
-- User CSS: `~/.local/share/hyprwave/style.css`
+- Binary: `/usr/bin/oryn`
+- System resources: `/usr/share/oryn/`
+- System themes: `/usr/share/oryn/themes/`
+- User themes: `~/.local/share/oryn/themes/`
+- User CSS: `~/.local/share/oryn/style.css`
 
 **Local Install:**
-- Binary: `~/.local/bin/hyprwave`
-- Resources: `~/.local/share/hyprwave/`
-- Themes: `~/.local/share/hyprwave/themes/`
+- Binary: `~/.local/bin/oryn`
+- Resources: `~/.local/share/oryn/`
+- Themes: `~/.local/share/oryn/themes/`
 
-**Config:** `~/.config/hyprwave/config.conf`
+**Config:** `~/.config/oryn/config.conf`
 
 ## Changelog
 
@@ -592,9 +592,9 @@ See [GitHub Issues](https://github.com/shantanubaddar/hyprwave/issues) for commo
 ## Contributing
 
 Contributions welcome!
-- [GitHub Issues](https://github.com/shantanubaddar/hyprwave/issues) - Report bugs
-- [GitHub Discussions](https://github.com/shantanubaddar/hyprwave/discussions) - Feature requests
-- [r/hyprwave](https://www.reddit.com/r/hyprwave/) - Share themes and rices
+- [GitHub Issues](https://github.com/T-Onix/Oryn/issues) - Report bugs
+- [GitHub Discussions](https://github.com/T-Onix/Oryn/discussions) - Feature requests
+- [r/oryn](https://www.reddit.com/r/oryn/) - Share themes and rices
 
 ## License
 
@@ -609,10 +609,10 @@ Open source. Free to use, modify, and distribute.
 
 ## Support
 
-- **Issues:** [GitHub Issues](https://github.com/shantanubaddar/hyprwave/issues)
-- **Discussions:** [GitHub Discussions](https://github.com/shantanubaddar/hyprwave/discussions)
-- **Subreddit:** [r/hyprwave](https://www.reddit.com/r/hyprwave/)
+- **Issues:** [GitHub Issues](https://github.com/T-Onix/Oryn/issues)
+- **Discussions:** [GitHub Discussions](https://github.com/T-Onix/Oryn/discussions)
+- **Subreddit:** [r/oryn](https://www.reddit.com/r/oryn/)
 
 ## Stargazers
 
-[![Star History Chart](https://api.star-history.com/svg?repos=shantanubaddar/hyprwave&type=Timeline)](https://star-history.com/#shantanubaddar/hyprwave&Timeline)
+[![Star History Chart](https://api.star-history.com/svg?repos=T-Onix/Oryn&type=Timeline)](https://star-history.com/#T-Onix/Oryn&Timeline)

@@ -1,11 +1,11 @@
 { pkgs ? import <nixpkgs> {} }:
 
 pkgs.stdenv.mkDerivation rec {
-  pname = "hyprwave";
+  pname = "oryn";
   version = "0.8";
 
   src = pkgs.fetchgit {
-    url = "https://github.com/shantanubaddar/hyprwave";
+    url = "https://github.com/T-Onix/Oryn";
     rev = "b3e7507d6dadc23e819ebd8cd6beb4ae00922376";
     sha256 = "sha256-RR0uCvpIE7M15QCvaqKAA3NuirigoNY3vc1RvZVFH60=";
   };
@@ -26,7 +26,7 @@ pkgs.stdenv.mkDerivation rec {
 
   postPatch = ''
     substituteInPlace paths.c \
-      --replace-fail '"/usr/share/hyprwave' '"${placeholder "out"}/share/hyprwave'
+      --replace-fail '"/usr/share/oryn' '"${placeholder "out"}/share/oryn'
   '';
 
   buildPhase = ''
@@ -35,12 +35,12 @@ pkgs.stdenv.mkDerivation rec {
 
   installPhase = ''
     mkdir -p $out/bin
-    mkdir -p $out/share/hyprwave
-    make PREFIX=$out BINDIR=$out/bin DESTDIR=$out/bin DATADIR=$out/share/hyprwave install
+    mkdir -p $out/share/oryn
+    make PREFIX=$out BINDIR=$out/bin DESTDIR=$out/bin DATADIR=$out/share/oryn install
   '';
 
   meta = with pkgs.lib; {
-    homepage = "https://github.com/shantanubaddar/hyprwave";
+    homepage = "https://github.com/T-Onix/Oryn";
     description = "A sleek, modern music control bar for Wayland compositors with MPRIS integration.";
     platforms = [
       "x86_64-linux"
@@ -48,6 +48,6 @@ pkgs.stdenv.mkDerivation rec {
     maintainers = [ maintainers.nixpup ];
     license = licenses.gpl3Only;
     sourceProvenance = with sourceTypes; [ binaryNativeCode ];
-    mainProgram = "hyprwave";
+    mainProgram = "oryn";
   };
 }

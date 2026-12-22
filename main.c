@@ -555,12 +555,12 @@ static void create_auto_hide_sensor(GtkApplication *app, AppState *state) {
     state->auto_hide_sensor = sensor;
     gtk_window_set_decorated(GTK_WINDOW(sensor), FALSE);
     gtk_window_set_resizable(GTK_WINDOW(sensor), FALSE);
-    gtk_window_set_title(GTK_WINDOW(sensor), "HyprWave Auto Hide");
+    gtk_window_set_title(GTK_WINDOW(sensor), "Oryn Auto Hide");
     gtk_widget_add_css_class(sensor, "auto-hide-sensor");
 
     gtk_layer_init_for_window(GTK_WINDOW(sensor));
     gtk_layer_set_layer(GTK_WINDOW(sensor), state->layout->layer);
-    gtk_layer_set_namespace(GTK_WINDOW(sensor), "hyprwave-autohide");
+    gtk_layer_set_namespace(GTK_WINDOW(sensor), "oryn-autohide");
     layout_setup_window_anchors(GTK_WINDOW(sensor), state->layout);
     gtk_layer_set_margin(GTK_WINDOW(sensor), GTK_LAYER_SHELL_EDGE_LEFT, 0);
     gtk_layer_set_margin(GTK_WINDOW(sensor), GTK_LAYER_SHELL_EDGE_RIGHT, 0);
@@ -2483,7 +2483,7 @@ static void activate(GtkApplication *app, gpointer user_data) {
     // Create window FIRST
     GtkWidget *window = gtk_application_window_new(app);
     state->window = window;
-    gtk_window_set_title(GTK_WINDOW(window), "HyprWave");
+    gtk_window_set_title(GTK_WINDOW(window), "Oryn");
     gtk_window_set_decorated(GTK_WINDOW(window), FALSE);
     
     // Set window size IMMEDIATELY to match control_bar
@@ -2498,12 +2498,12 @@ static void activate(GtkApplication *app, gpointer user_data) {
     // LAYER SHELL SETUP
     gtk_layer_init_for_window(GTK_WINDOW(window));
     gtk_layer_set_layer(GTK_WINDOW(window), state->layout->layer);
-    gtk_layer_set_namespace(GTK_WINDOW(window), "hyprwave");
+    gtk_layer_set_namespace(GTK_WINDOW(window), "oryn");
     layout_setup_window_anchors(GTK_WINDOW(window), state->layout);
     gtk_layer_set_keyboard_mode(GTK_WINDOW(window), GTK_LAYER_SHELL_KEYBOARD_MODE_NONE);
     gtk_layer_set_exclusive_zone(GTK_WINDOW(window), state->layout->exclusive_zone);
-    gtk_widget_set_name(window, "hyprwave-window");
-    gtk_widget_add_css_class(window, "hyprwave-window");
+    gtk_widget_set_name(window, "oryn-window");
+    gtk_widget_add_css_class(window, "oryn-window");
     
     // Album cover setup
     GtkWidget *album_cover = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
@@ -3017,7 +3017,7 @@ static void on_shutdown(GtkApplication *app, gpointer user_data) {
     AppState *state = (AppState *)user_data;
     if (!state) return;
     
-    g_print("🧹 Cleaning up HyprWave...\n");
+    g_print("🧹 Cleaning up Oryn...\n");
     
     // Stop all timers
     if (state->update_timer > 0) {
@@ -3122,8 +3122,8 @@ static void on_shutdown(GtkApplication *app, gpointer user_data) {
 static void print_available_themes(void) {
     GHashTable *seen = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
     gchar *dirs[] = {
-        g_build_filename(g_get_user_data_dir(), "hyprwave", "themes", NULL),
-        g_strdup("/usr/share/hyprwave/themes")
+        g_build_filename(g_get_user_data_dir(), "oryn", "themes", NULL),
+        g_strdup("/usr/share/oryn/themes")
     };
     for (int i = 0; i < 2; i++) {
         GDir *dir = g_dir_open(dirs[i], 0, NULL);
@@ -3150,17 +3150,17 @@ static void print_help(const char *prog) {
         "Usage: %s [OPTIONS]\n"
         "\n"
         "Options:\n"
-        "  --start-hidden    Start hidden (used internally by hyprwave-toggle)\n"
+        "  --start-hidden    Start hidden (used internally by oryn-toggle)\n"
         "  -h, --help        Show this help and exit\n"
         "\n"
-        "Control commands (hyprwave-toggle):\n"
-        "  hyprwave-toggle visibility\n"
-        "  hyprwave-toggle expand\n"
-        "  hyprwave-toggle play\n"
-        "  hyprwave-toggle next\n"
-        "  hyprwave-toggle prev\n"
-        "  hyprwave-toggle set-position <left|right|top|bottom>\n"
-        "  hyprwave-toggle set-theme <theme-name>\n"
+        "Control commands (oryn-toggle):\n"
+        "  oryn-toggle visibility\n"
+        "  oryn-toggle expand\n"
+        "  oryn-toggle play\n"
+        "  oryn-toggle next\n"
+        "  oryn-toggle prev\n"
+        "  oryn-toggle set-position <left|right|top|bottom>\n"
+        "  oryn-toggle set-theme <theme-name>\n"
         "\n"
         "Available themes:\n",
         prog
@@ -3184,7 +3184,7 @@ int main(int argc, char **argv) {
         }
     }
     
-    GtkApplication *app = gtk_application_new("com.hyprwave.app", G_APPLICATION_DEFAULT_FLAGS);
+    GtkApplication *app = gtk_application_new("com.oryn.app", G_APPLICATION_DEFAULT_FLAGS);
     
     // Connect signals
     g_signal_connect(app, "activate", G_CALLBACK(activate), NULL);

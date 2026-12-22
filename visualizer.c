@@ -137,7 +137,7 @@ static void pa_context_state_callback(pa_context *context, void *userdata) {
                 .channels = 1
             };
 
-            state->pa_stream = pa_stream_new(context, "HyprWave Visualizer", &sample_spec, NULL);
+            state->pa_stream = pa_stream_new(context, "Oryn Visualizer", &sample_spec, NULL);
             if (!state->pa_stream) {
                 g_printerr("Failed to create PulseAudio stream\n");
                 return;
@@ -225,7 +225,7 @@ VisualizerState* visualizer_init_sized(gint width, gint max_height) {
     state->pa_mainloop = pa_threaded_mainloop_new();
     if (state->pa_mainloop) {
         state->pa_mainloop_api = pa_threaded_mainloop_get_api(state->pa_mainloop);
-        state->pa_context      = pa_context_new(state->pa_mainloop_api, "HyprWave");
+        state->pa_context      = pa_context_new(state->pa_mainloop_api, "Oryn");
         if (state->pa_context) {
             pa_context_set_state_callback(state->pa_context, pa_context_state_callback, state);
         }

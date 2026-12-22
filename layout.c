@@ -9,7 +9,7 @@
 LayoutConfig* layout_load_config(void) {
     LayoutConfig *config = g_new0(LayoutConfig, 1);
     
-    gchar *config_dir = g_build_filename(g_get_user_config_dir(), "hyprwave", NULL);
+    gchar *config_dir = g_build_filename(g_get_user_config_dir(), "oryn", NULL);
     gchar *config_file = g_build_filename(config_dir, "config.conf", NULL);
     
     // Create config directory if it doesn't exist
@@ -19,10 +19,10 @@ LayoutConfig* layout_load_config(void) {
     if (!g_file_test(config_file, G_FILE_TEST_EXISTS)) {
 // Around line 22, add to the default config string:
 gchar *default_config = 
-    "# HyprWave Configuration File\n"
+    "# Oryn Configuration File\n"
     "\n"
     "[General]\n"
-    "# Edge to anchor HyprWave to\n"
+    "# Edge to anchor Oryn to\n"
     "# Options: right, left, top, bottom\n"
     "edge = right\n"
     "\n"
@@ -42,13 +42,13 @@ gchar *default_config =
     "\n"
     "[MusicPlayer]\n"
     "# Comma-separated list of preferred music players (first = highest priority)\n"
-    "# HyprWave will search for these in order and latch onto the first one found\n"
+    "# Oryn will search for these in order and latch onto the first one found\n"
     "# Leave empty to connect to any available player\n"
     "# Common names: spotify, vlc, firefox, chromium, mpd, rhythmbox, strawberry\n"
     "preference = spotify,vlc\n"
     "\n"
     "[Keybinds]\n"
-    "# Toggle HyprWave visibility (hide/show entire window)\n"
+    "# Toggle Oryn visibility (hide/show entire window)\n"
     "toggle_visibility = Super+Shift+M\n"
     "\n"
     "# Toggle expanded section (show/hide album details)\n"

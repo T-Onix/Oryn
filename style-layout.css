@@ -12,7 +12,7 @@
 /* GTK4 transparent window - CRITICAL for compositor transparency */
 window, 
 window.background,
-.hyprwave-window {
+.oryn-window {
     background-color: transparent;
     background-image: none;
 }

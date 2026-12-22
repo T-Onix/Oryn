@@ -70,13 +70,13 @@ NotificationState* notification_init(GtkApplication *app) {
     // Create window
     GtkWidget *window = gtk_application_window_new(app);
     state->window = window;
-    gtk_window_set_title(GTK_WINDOW(window), "HyprWave Notification");
+    gtk_window_set_title(GTK_WINDOW(window), "Oryn Notification");
     gtk_window_set_decorated(GTK_WINDOW(window), FALSE);
 
     // Layer Shell Setup - Top Right Corner
     gtk_layer_init_for_window(GTK_WINDOW(window));
     gtk_layer_set_layer(GTK_WINDOW(window), GTK_LAYER_SHELL_LAYER_OVERLAY);
-    gtk_layer_set_namespace(GTK_WINDOW(window), "hyprwave-notification");
+    gtk_layer_set_namespace(GTK_WINDOW(window), "oryn-notification");
     
     // Anchor to top-right
     gtk_layer_set_anchor(GTK_WINDOW(window), GTK_LAYER_SHELL_EDGE_TOP, TRUE);

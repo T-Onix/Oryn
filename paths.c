@@ -4,7 +4,7 @@
 gchar* get_icon_path(const gchar *icon_name) {
     gchar *path = NULL;
     
-    // Try 1: Local directory (for development - running ./hyprwave)
+    // Try 1: Local directory (for development - running ./oryn)
     path = g_strdup_printf("icons/%s", icon_name);
     if (g_file_test(path, G_FILE_TEST_EXISTS)) {
         g_print("Icon found (local): %s\n", path);
@@ -12,16 +12,16 @@ gchar* get_icon_path(const gchar *icon_name) {
     }
     g_free(path);
     
-    // Try 2: User local install (~/.local/share/hyprwave/icons/)
-    path = g_build_filename(g_get_user_data_dir(), "hyprwave", "icons", icon_name, NULL);
+    // Try 2: User local install (~/.local/share/oryn/icons/)
+    path = g_build_filename(g_get_user_data_dir(), "oryn", "icons", icon_name, NULL);
     if (g_file_test(path, G_FILE_TEST_EXISTS)) {
         g_print("Icon found (user): %s\n", path);
         return path;
     }
     g_free(path);
     
-    // Try 3: System install (/usr/share/hyprwave/icons/)
-    path = g_strdup_printf("/usr/share/hyprwave/icons/%s", icon_name);
+    // Try 3: System install (/usr/share/oryn/icons/)
+    path = g_strdup_printf("/usr/share/oryn/icons/%s", icon_name);
     if (g_file_test(path, G_FILE_TEST_EXISTS)) {
         g_print("Icon found (system): %s\n", path);
         return path;
@@ -45,7 +45,7 @@ gchar* get_style_path(void) {
     g_free(path);
     
     // Try 2: User local install
-    path = g_build_filename(g_get_user_data_dir(), "hyprwave", "style.css", NULL);
+    path = g_build_filename(g_get_user_data_dir(), "oryn", "style.css", NULL);
     if (g_file_test(path, G_FILE_TEST_EXISTS)) {
         g_print("CSS found (user): %s\n", path);
         return path;
@@ -54,7 +54,7 @@ gchar* get_style_path(void) {
     g_free(path);
     
     // Try 3: System install
-    path = g_strdup("/usr/share/hyprwave/style.css");
+    path = g_strdup("/usr/share/oryn/style.css");
     if (g_file_test(path, G_FILE_TEST_EXISTS)) {
         g_print("CSS found (system): %s\n", path);
         return path;

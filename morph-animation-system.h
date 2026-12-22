@@ -1,5 +1,5 @@
 // morph-animation-system.h
-// Dynamic Island-style morphing animation system for HyprWave
+// Dynamic Island-style morphing animation system for Oryn
 
 #ifndef MORPH_ANIMATION_H
 #define MORPH_ANIMATION_H

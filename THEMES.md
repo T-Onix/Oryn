@@ -9,7 +9,7 @@ Some themes I made!
 ```css
 
 /* ========================================
-   HyprWave - Noir-esque Theme
+   Oryn - Noir-esque Theme
    Dark backdrop with cream/gold accents
    Based on retro-futuristic anime aesthetic
    ======================================== */
@@ -87,7 +87,7 @@ Some themes I made!
 
 ```css
 /* ========================================
-   HyprWave - Emerald Splash Theme
+   Oryn - Emerald Splash Theme
    Dark forest with bright emerald/mint accents
    Based on mystical forest aesthetic
    ======================================== */
@@ -187,7 +187,7 @@ Some themes I made!
 
 ```css
 /* ========================================
-   HyprWave - Pink Europa Theme
+   Oryn - Pink Europa Theme
    Dark silhouettes with pink/peach sunset glow
    Based on lo-fi aesthetic
    ======================================== */
@@ -288,7 +288,7 @@ Some themes I made!
 
 ```css
 /* ========================================
-   HyprWave - Lucid Dreaming Theme
+   Oryn - Lucid Dreaming Theme
    Dark base with vibrant pink/purple/cyan retro vibes
    Based on 80s/90s nostalgia aesthetic
    ======================================== */
@@ -389,7 +389,7 @@ Some themes I made!
 
 ```css
 /* ========================================
-   HyprWave - Neo-Lights Theme
+   Oryn - Neo-Lights Theme
    Dark base with vibrant multi-color neon accents
    Based on futuristic city aesthetic
    ======================================== */
@@ -490,7 +490,7 @@ Some themes I made!
 
 ```css
 /* ========================================
-   HyprWave - Midnight City Theme
+   Oryn - Midnight City Theme
    Dark cityscape with bright blue accents
    Based on urban nightscape aesthetic
    ======================================== */
@@ -591,7 +591,7 @@ Some themes I made!
 
 ```css
 /* ========================================
-   HyprWave - DeathStar Theme
+   Oryn - DeathStar Theme
    Dark smoky background with silver/cyan accents
    Based on racing/motorsport aesthetic
    ======================================== */
@@ -693,7 +693,7 @@ For my GOAT Don Toliver, a special theme for his upcoming album, OCTANE.
 
 ```css
 /* ========================================
-   HyprWave - OCTANE Theme
+   Oryn - OCTANE Theme
    Pure black and white with bright white accents
    Based on minimalist artistic aesthetic
    ======================================== */
@@ -794,7 +794,7 @@ For my GOAT Don Toliver, a special theme for his upcoming album, OCTANE.
 
 ```css
 /* ========================================
-   HyprWave - Prismarine Wave Theme
+   Oryn - Prismarine Wave Theme
    Inspired by turquoise ocean waves
    ======================================== */
 
@@ -894,7 +894,7 @@ For my GOAT Don Toliver, a special theme for his upcoming album, OCTANE.
 
 ```css
 /* ========================================
-   HyprWave - Purple Sunset Theme
+   Oryn - Purple Sunset Theme
    Inspired by purple/pink portal with blue depths
    ======================================== */
 
