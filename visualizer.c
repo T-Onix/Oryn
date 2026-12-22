@@ -87,7 +87,7 @@ static gboolean update_visualizer(gpointer user_data) {
 
     for (int i = 0; i < VISUALIZER_BARS; i++) {
         gint min_height = 2;
-        gint max_height = 24;   // fits in the 32px idle bar
+        gint max_height = state->max_height > min_height ? state->max_height : 24;
 
         gdouble h = state->bar_heights[i];
 
@@ -172,10 +172,16 @@ static void pa_context_state_callback(pa_context *context, void *userdata) {
 
 // Initialize visualizer
 VisualizerState* visualizer_init() {
+    return visualizer_init_sized(275, 24);
+}
+
+VisualizerState* visualizer_init_sized(gint width, gint max_height) {
     VisualizerState *state = g_new0(VisualizerState, 1);
     state->is_showing  = FALSE;
     state->is_running  = FALSE;
     state->fade_opacity = 0.0;
+    state->width = width;
+    state->max_height = max_height;
 
     for (int i = 0; i < VISUALIZER_BARS; i++) {
         state->bar_heights[i]  = 0.0;
@@ -191,10 +197,11 @@ VisualizerState* visualizer_init() {
     gtk_widget_set_valign(container, GTK_ALIGN_END);
     gtk_widget_set_hexpand(container, FALSE);
     gtk_widget_set_vexpand(container, FALSE);
-    gtk_widget_set_size_request(container, 275, -1);
+    gtk_widget_set_size_request(container, state->width, state->max_height + 2);
+    if (width > 300) gtk_box_set_spacing(GTK_BOX(container), 2);
     gtk_widget_add_css_class(container, "visualizer-container");
 
-    g_print("✓ Visualizer container: 275px fixed width\n");
+    g_print("✓ Visualizer container: %dx%d fixed size\n", state->width, state->max_height + 2);
 
     // Create VISUALIZER_BARS bars.  width=-1 + hexpand lets the HBox
     // distribute them evenly across the container.

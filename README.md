@@ -112,7 +112,8 @@ https://github.com/user-attachments/assets/c4e84d3c-c93f-4bfe-b5e9-f7888b3b8b53
 - **Live Progress Tracking** - Real-time progress bar with countdown timer
 - **Full Playback Controls** - Play/Pause, Next, Previous buttons
 - **Media Control Keybinds** - Direct keyboard shortcuts for play/pause, next, previous
-- **Expandable Panel** - Toggle to reveal detailed track information
+- **Expandable Panel** - Toggle to reveal detailed track information with a scrolling track title
+- **Immersive View** - Open a larger player with artwork, visualizer, searchable queue list, and MPD track switching
 - **Volume Control** - Double-click album cover to show/hide volume slider
 - **Audio Visualizer** - Real-time audio visualization with idle mode animation
 - **Dot Matrix Display** - 8-bit style scrolling text for vertical layouts

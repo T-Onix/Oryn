@@ -74,8 +74,43 @@ typedef struct {
     // Player monitoring - NEW
     guint dbus_watch_id;               // D-Bus name watcher
     guint reconnect_timer;             // Timer for reconnection attempts
-    
+
+    GtkWidget *title_marquee;
+
+    // Big view
+    gboolean is_big_view;
+    GtkWidget *big_revealer;
+    GtkWidget *big_panel;
+    GtkWidget *big_cover;
+    GtkWidget *big_title;
+    GtkWidget *big_marquee;
+    GtkWidget *big_artist;
+    GtkWidget *big_source;
+    GtkWidget *big_time;
+    GtkWidget *big_progress;
+    GtkWidget *big_search;
+    GtkWidget *big_list;
+    GtkWidget *big_list_scroll;
+    VisualizerState *big_visualizer;
+    GtkWidget *big_view_btn;
+    GPtrArray *queue_tracks;
+    gint queue_current_pos;
+    gchar *big_art_url;
+    gdouble big_opacity;
+    guint big_fade_timer;
 } AppState;
+
+typedef struct {
+    gint pos;
+    gchar *title;
+    gchar *artist;
+    gchar *file;
+} QueueTrack;
+
+typedef struct {
+    gdouble offset;
+    gint64 last_us;
+} MarqueeState;
 
 static void update_position(AppState *state);
 static void update_metadata(AppState *state);
@@ -92,6 +127,12 @@ static gboolean enter_vertical_idle_mode(gpointer user_data);
 static void exit_vertical_idle_mode(AppState *state);
 static void find_active_player(AppState *state);
 static void on_shutdown(GtkApplication *app, gpointer user_data);
+static void big_view_set_open(AppState *state, gboolean open);
+static void big_view_refresh_queue(AppState *state);
+static void big_view_update_metadata(AppState *state, const gchar *title, const gchar *artist, const gchar *art_url, const gchar *source);
+static void marquee_start(GtkWidget *widget);
+static void marquee_stop(GtkWidget *widget);
+static void marquee_reset(GtkWidget *widget);
 
 // Helper to re-enable CSS transitions after animation
 static gboolean re_enable_transitions(gpointer user_data) {
@@ -361,6 +402,10 @@ static gboolean delayed_control_bar_resize_vertical(gpointer user_data) {
 static void on_revealer_transition_done(GObject *revealer_obj, GParamSpec *pspec, gpointer user_data) {
     AppState *state = (AppState *)user_data;
     if (!gtk_revealer_get_child_revealed(GTK_REVEALER(revealer_obj))) {
+        if (state->is_big_view) {
+            gtk_widget_queue_resize(state->window);
+            return;
+        }
         // SMOOTH CONTRACT ANIMATION: Set proper control bar size after transition
         if (state->layout->is_vertical) {
             gtk_window_set_default_size(GTK_WINDOW(state->window), -1, 60);
@@ -386,6 +431,9 @@ static gboolean handle_sigusr1(gpointer user_data) {
     
     if (!global_state->is_visible) {
         // HIDE
+        if (global_state->is_big_view) {
+            big_view_set_open(global_state, FALSE);
+        }
         if (global_state->is_idle_mode) {
             if (global_state->visualizer) {
                 visualizer_hide(global_state->visualizer);
@@ -445,6 +493,10 @@ static gboolean handle_sigusr1(gpointer user_data) {
 static gboolean handle_sigusr2(gpointer user_data) {
     if (!global_state) return G_SOURCE_CONTINUE;
     if (!global_state->is_visible) return G_SOURCE_CONTINUE;
+    if (global_state->is_big_view) {
+        big_view_set_open(global_state, FALSE);
+        return G_SOURCE_CONTINUE;
+    }
     
     // If in idle mode, allow expansion but keep display running
     if (global_state->is_idle_mode) {
@@ -470,6 +522,12 @@ static gboolean handle_sigusr2(gpointer user_data) {
         gtk_image_set_from_file(GTK_IMAGE(global_state->expand_icon), icon_path);
         free_path(icon_path);
         gtk_revealer_set_reveal_child(GTK_REVEALER(global_state->revealer), global_state->is_expanded);
+        if (global_state->is_expanded) {
+            marquee_reset(global_state->title_marquee);
+            if (global_state->title_marquee) marquee_start(global_state->title_marquee);
+        } else if (global_state->title_marquee) {
+            marquee_stop(global_state->title_marquee);
+        }
         
         return G_SOURCE_CONTINUE;
     }
@@ -938,6 +996,528 @@ static gboolean on_mouse_motion(GtkEventControllerMotion *controller,
     return FALSE;
 }
 
+// =============================================================================
+// MARQUEE (scrolling track titles)
+// =============================================================================
+
+static gboolean marquee_tick_cb(GtkWidget *widget, GdkFrameClock *frame_clock, gpointer user_data) {
+    (void)user_data;
+    MarqueeState *ms = g_object_get_data(G_OBJECT(widget), "marquee-state");
+    GtkWidget *child = gtk_scrolled_window_get_child(GTK_SCROLLED_WINDOW(widget));
+    if (!ms || !child) return G_SOURCE_CONTINUE;
+
+    gint64 now = gdk_frame_clock_get_frame_time(frame_clock);
+    if (ms->last_us == 0) ms->last_us = now;
+    gdouble dt = (now - ms->last_us) / 1000000.0;
+    ms->last_us = now;
+    if (dt <= 0.0 || dt > 0.1) dt = 0.016;
+
+    GtkAdjustment *adj = gtk_scrolled_window_get_hadjustment(GTK_SCROLLED_WINDOW(widget));
+    gint view_w = gtk_widget_get_width(widget);
+    gint text_min = 0, text_nat = 0;
+    gtk_widget_measure(child, GTK_ORIENTATION_HORIZONTAL, -1, &text_min, &text_nat, NULL, NULL);
+    gint text_w = text_nat > text_min ? text_nat : text_min;
+
+    if (view_w <= 0 || text_w <= view_w) {
+        ms->offset = 0;
+        gtk_adjustment_set_value(adj, 0);
+        return G_SOURCE_CONTINUE;
+    }
+
+    ms->offset += 42.0 * dt;
+    gdouble limit = text_w + 48.0;
+    if (ms->offset > limit) ms->offset = 0;
+    gtk_adjustment_configure(adj, ms->offset, 0, limit, 1, 1, view_w);
+    return G_SOURCE_CONTINUE;
+}
+
+static void marquee_start(GtkWidget *widget) {
+    if (!widget || g_object_get_data(G_OBJECT(widget), "marquee-tick")) return;
+    guint id = gtk_widget_add_tick_callback(widget, marquee_tick_cb, NULL, NULL);
+    g_object_set_data(G_OBJECT(widget), "marquee-tick", GUINT_TO_POINTER(id));
+}
+
+static void marquee_stop(GtkWidget *widget) {
+    if (!widget) return;
+    guint id = GPOINTER_TO_UINT(g_object_get_data(G_OBJECT(widget), "marquee-tick"));
+    if (id > 0) {
+        gtk_widget_remove_tick_callback(widget, id);
+        g_object_set_data(G_OBJECT(widget), "marquee-tick", NULL);
+    }
+}
+
+static void marquee_reset(GtkWidget *widget) {
+    if (!widget) return;
+    MarqueeState *ms = g_object_get_data(G_OBJECT(widget), "marquee-state");
+    if (ms) {
+        ms->offset = 0;
+        ms->last_us = 0;
+    }
+    gtk_adjustment_set_value(gtk_scrolled_window_get_hadjustment(GTK_SCROLLED_WINDOW(widget)), 0);
+}
+
+static GtkWidget* marquee_wrap(GtkWidget *label, gint width, gint height) {
+    GtkWidget *sw = gtk_scrolled_window_new();
+    gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(sw), GTK_POLICY_EXTERNAL, GTK_POLICY_NEVER);
+    gtk_scrolled_window_set_propagate_natural_width(GTK_SCROLLED_WINDOW(sw), FALSE);
+    gtk_scrolled_window_set_propagate_natural_height(GTK_SCROLLED_WINDOW(sw), FALSE);
+    gtk_widget_set_size_request(sw, width, height);
+    gtk_widget_set_hexpand(sw, TRUE);
+    gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(sw), label);
+    g_object_set_data_full(G_OBJECT(sw), "marquee-state", g_new0(MarqueeState, 1), g_free);
+    return sw;
+}
+
+// =============================================================================
+// BIG VIEW
+// =============================================================================
+
+static void queue_track_free(gpointer data) {
+    QueueTrack *track = (QueueTrack *)data;
+    if (!track) return;
+    g_free(track->title);
+    g_free(track->artist);
+    g_free(track->file);
+    g_free(track);
+}
+
+static GSocketConnection* mpd_open_connection(GDataInputStream **in_out) {
+    GSocketClient *client = g_socket_client_new();
+    g_socket_client_set_timeout(client, 1);
+    GError *error = NULL;
+    GSocketConnection *conn = g_socket_client_connect_to_host(client, "127.0.0.1", 6600, NULL, &error);
+    g_object_unref(client);
+    if (!conn) {
+        if (error) g_error_free(error);
+        return NULL;
+    }
+    g_socket_set_timeout(g_socket_connection_get_socket(conn), 1);
+
+    GDataInputStream *in = g_data_input_stream_new(g_io_stream_get_input_stream(G_IO_STREAM(conn)));
+    g_data_input_stream_set_newline_type(in, G_DATA_STREAM_NEWLINE_TYPE_LF);
+    gboolean greeting_ok = FALSE;
+    gchar *line = NULL;
+    while ((line = g_data_input_stream_read_line(in, NULL, NULL, NULL))) {
+        if (g_str_has_prefix(line, "OK")) {
+            g_free(line);
+            greeting_ok = TRUE;
+            break;
+        }
+        g_free(line);
+    }
+    if (!greeting_ok) {
+        g_object_unref(in);
+        g_io_stream_close(G_IO_STREAM(conn), NULL, NULL);
+        g_object_unref(conn);
+        return NULL;
+    }
+    *in_out = in;
+    return conn;
+}
+
+static gboolean mpd_send_command(GSocketConnection *conn, const gchar *command) {
+    GOutputStream *out = g_io_stream_get_output_stream(G_IO_STREAM(conn));
+    gsize written = 0;
+    GError *error = NULL;
+    gboolean ok = g_output_stream_write_all(out, command, strlen(command), &written, NULL, &error);
+    if (error) g_error_free(error);
+    return ok;
+}
+
+static gboolean queue_fetch_mpd(GPtrArray *out, gint *current_pos) {
+    GDataInputStream *in = NULL;
+    GSocketConnection *conn = mpd_open_connection(&in);
+    if (!conn) return FALSE;
+
+    gchar *line = NULL;
+    if (mpd_send_command(conn, "status\n")) {
+        while ((line = g_data_input_stream_read_line(in, NULL, NULL, NULL))) {
+            if (g_strcmp0(line, "OK") == 0) { g_free(line); break; }
+            if (g_str_has_prefix(line, "ACK")) { g_free(line); break; }
+            if (current_pos && g_str_has_prefix(line, "song: ")) {
+                *current_pos = atoi(line + 6);
+            }
+            g_free(line);
+        }
+    }
+
+    if (mpd_send_command(conn, "playlistinfo\n")) {
+        QueueTrack *pending = NULL;
+        while ((line = g_data_input_stream_read_line(in, NULL, NULL, NULL))) {
+            if (g_strcmp0(line, "OK") == 0) { g_free(line); break; }
+            if (g_str_has_prefix(line, "ACK")) { g_free(line); break; }
+            if (line[0] == '\0' || g_str_has_prefix(line, "file: ")) {
+                if (pending) {
+                    if (pending->pos < 0) pending->pos = out->len;
+                    if (!pending->title || !pending->title[0]) {
+                        g_free(pending->title);
+                        pending->title = g_path_get_basename(pending->file ? pending->file : "Unknown");
+                    }
+                    if (!pending->artist) pending->artist = g_strdup("Unknown Artist");
+                    g_ptr_array_add(out, pending);
+                    pending = NULL;
+                }
+                if (line[0] == '\0') { g_free(line); continue; }
+                if (out->len >= 1000) { g_free(line); break; }
+            }
+            if (g_str_has_prefix(line, "file: ")) {
+                if (!pending) {
+                    pending = g_new0(QueueTrack, 1);
+                    pending->pos = -1;
+                }
+                g_free(pending->file);
+                pending->file = g_strdup(line + 6);
+            } else if (g_str_has_prefix(line, "Title: ")) {
+                if (!pending) { pending = g_new0(QueueTrack, 1); pending->pos = -1; }
+                g_free(pending->title);
+                pending->title = g_strdup(line + 7);
+            } else if (g_str_has_prefix(line, "Artist: ")) {
+                if (!pending) { pending = g_new0(QueueTrack, 1); pending->pos = -1; }
+                g_free(pending->artist);
+                pending->artist = g_strdup(line + 8);
+            } else if (g_str_has_prefix(line, "Pos: ")) {
+                if (!pending) { pending = g_new0(QueueTrack, 1); pending->pos = -1; }
+                pending->pos = atoi(line + 5);
+            }
+            g_free(line);
+        }
+        if (pending) {
+            if (pending->pos < 0) pending->pos = out->len;
+            if (!pending->title || !pending->title[0]) {
+                g_free(pending->title);
+                pending->title = g_path_get_basename(pending->file ? pending->file : "Unknown");
+            }
+            if (!pending->artist) pending->artist = g_strdup("Unknown Artist");
+            g_ptr_array_add(out, pending);
+        }
+    }
+
+    g_object_unref(in);
+    g_io_stream_close(G_IO_STREAM(conn), NULL, NULL);
+    g_object_unref(conn);
+    return TRUE;
+}
+
+static gboolean mpd_play_pos(gint pos) {
+    GDataInputStream *in = NULL;
+    GSocketConnection *conn = mpd_open_connection(&in);
+    if (!conn) return FALSE;
+    gchar command[64];
+    snprintf(command, sizeof(command), "play %d\n", pos);
+    gboolean ok = FALSE;
+    if (mpd_send_command(conn, command)) {
+        gchar *line = NULL;
+        while ((line = g_data_input_stream_read_line(in, NULL, NULL, NULL))) {
+            if (g_strcmp0(line, "OK") == 0) { ok = TRUE; g_free(line); break; }
+            if (g_str_has_prefix(line, "ACK")) { g_free(line); break; }
+            g_free(line);
+        }
+    }
+    g_object_unref(in);
+    g_io_stream_close(G_IO_STREAM(conn), NULL, NULL);
+    g_object_unref(conn);
+    return ok;
+}
+
+static gboolean big_queue_refresh_timeout(gpointer user_data) {
+    AppState *state = (AppState *)user_data;
+    big_view_refresh_queue(state);
+    return G_SOURCE_REMOVE;
+}
+
+static void on_big_track_clicked(GtkButton *button, gpointer user_data) {
+    AppState *state = (AppState *)user_data;
+    gint pos = GPOINTER_TO_INT(g_object_get_data(G_OBJECT(button), "mpd-pos"));
+    if (mpd_play_pos(pos)) {
+        state->queue_current_pos = pos;
+        big_view_refresh_queue(state);
+        g_timeout_add(600, big_queue_refresh_timeout, state);
+    }
+}
+
+static void big_view_rebuild_list(AppState *state) {
+    if (!state->big_list) return;
+    GtkWidget *child;
+    while ((child = gtk_widget_get_first_child(state->big_list))) {
+        gtk_box_remove(GTK_BOX(state->big_list), child);
+    }
+
+    const gchar *query = state->big_search ? gtk_editable_get_text(GTK_EDITABLE(state->big_search)) : "";
+    gchar *needle = (query && query[0]) ? g_utf8_strdown(query, -1) : NULL;
+    gint shown = 0;
+
+    for (guint i = 0; state->queue_tracks && i < state->queue_tracks->len; i++) {
+        QueueTrack *track = g_ptr_array_index(state->queue_tracks, i);
+        if (needle) {
+            gchar *hay = g_utf8_strdown(g_strdup_printf("%s %s", track->title ? track->title : "", track->artist ? track->artist : ""), -1);
+            gboolean match = hay && strstr(hay, needle) != NULL;
+            g_free(hay);
+            if (!match) continue;
+        }
+
+        GtkWidget *row = gtk_button_new();
+        gtk_widget_add_css_class(row, "big-track-row");
+        if (track->pos == state->queue_current_pos) gtk_widget_add_css_class(row, "current");
+
+        GtkWidget *inner = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 10);
+        gchar num_buf[16];
+        snprintf(num_buf, sizeof(num_buf), "%02d", track->pos + 1);
+        GtkWidget *num = gtk_label_new(num_buf);
+        gtk_widget_add_css_class(num, "big-track-num");
+        gtk_label_set_xalign(GTK_LABEL(num), 0.5);
+
+        GtkWidget *text = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
+        gtk_widget_set_hexpand(text, TRUE);
+        GtkWidget *title = gtk_label_new(track->title ? track->title : "Unknown");
+        gtk_widget_add_css_class(title, "big-track-title");
+        gtk_label_set_xalign(GTK_LABEL(title), 0.0);
+        gtk_label_set_ellipsize(GTK_LABEL(title), PANGO_ELLIPSIZE_END);
+        GtkWidget *artist = gtk_label_new(track->artist ? track->artist : "");
+        gtk_widget_add_css_class(artist, "big-track-artist");
+        gtk_label_set_xalign(GTK_LABEL(artist), 0.0);
+        gtk_label_set_ellipsize(GTK_LABEL(artist), PANGO_ELLIPSIZE_END);
+
+        gtk_box_append(GTK_BOX(text), title);
+        gtk_box_append(GTK_BOX(text), artist);
+        gtk_box_append(GTK_BOX(inner), num);
+        gtk_box_append(GTK_BOX(inner), text);
+        gtk_button_set_child(GTK_BUTTON(row), inner);
+        g_object_set_data(G_OBJECT(row), "mpd-pos", GINT_TO_POINTER(track->pos));
+        g_signal_connect(row, "clicked", G_CALLBACK(on_big_track_clicked), state);
+        gtk_box_append(GTK_BOX(state->big_list), row);
+        shown++;
+    }
+    g_free(needle);
+
+    if (shown == 0) {
+        GtkWidget *empty = gtk_label_new(
+            (state->queue_tracks && state->queue_tracks->len > 0)
+                ? "No tracks match your search"
+                : "Playlist queue is not available for this player");
+        gtk_widget_add_css_class(empty, "big-empty");
+        gtk_box_append(GTK_BOX(state->big_list), empty);
+    }
+}
+
+static void big_view_refresh_queue(AppState *state) {
+    if (!state->queue_tracks) {
+        state->queue_tracks = g_ptr_array_new_with_free_func(queue_track_free);
+    }
+    g_ptr_array_set_size(state->queue_tracks, 0);
+    state->queue_current_pos = -1;
+    if (state->current_player && strstr(state->current_player, "mpd")) {
+        queue_fetch_mpd(state->queue_tracks, &state->queue_current_pos);
+    }
+    big_view_rebuild_list(state);
+}
+
+static void on_big_search_changed(GtkSearchEntry *entry, gpointer user_data) {
+    (void)entry;
+    big_view_rebuild_list((AppState *)user_data);
+}
+
+static gboolean big_fade_tick(gpointer user_data) {
+    AppState *state = (AppState *)user_data;
+    gdouble target = state->is_big_view ? 1.0 : 0.0;
+    if (target > state->big_opacity) {
+        state->big_opacity += 0.12;
+        if (state->big_opacity > 1.0) state->big_opacity = 1.0;
+    } else {
+        state->big_opacity -= 0.15;
+        if (state->big_opacity < 0.0) state->big_opacity = 0.0;
+    }
+    if (state->big_panel) gtk_widget_set_opacity(state->big_panel, state->big_opacity);
+    if (state->big_opacity == target) {
+        state->big_fade_timer = 0;
+        return G_SOURCE_REMOVE;
+    }
+    return G_SOURCE_CONTINUE;
+}
+
+static void big_view_set_open(AppState *state, gboolean open) {
+    if (!state || !state->big_revealer) return;
+    if (open == state->is_big_view) return;
+    state->is_big_view = open;
+
+    if (open) {
+        if (state->is_idle_mode) exit_idle_mode(state);
+        if (state->idle_timer > 0) {
+            g_source_remove(state->idle_timer);
+            state->idle_timer = 0;
+        }
+        if (state->revealer) gtk_revealer_set_reveal_child(GTK_REVEALER(state->revealer), FALSE);
+        state->big_opacity = 0.0;
+        if (state->big_panel) gtk_widget_set_opacity(state->big_panel, 0.0);
+        gtk_revealer_set_reveal_child(GTK_REVEALER(state->big_revealer), TRUE);
+        if (state->big_fade_timer > 0) g_source_remove(state->big_fade_timer);
+        state->big_fade_timer = g_timeout_add(16, big_fade_tick, state);
+        if (state->big_visualizer && !state->big_visualizer->is_running) {
+            visualizer_start(state->big_visualizer);
+        }
+        marquee_reset(state->big_marquee);
+        if (state->big_marquee) {
+            gtk_widget_set_visible(state->big_marquee, TRUE);
+            marquee_start(state->big_marquee);
+        }
+        if (state->title_marquee) marquee_stop(state->title_marquee);
+        gtk_layer_set_keyboard_mode(GTK_WINDOW(state->window),
+                                    GTK_LAYER_SHELL_KEYBOARD_MODE_ON_DEMAND);
+        if (state->big_search) gtk_widget_grab_focus(state->big_search);
+        big_view_refresh_queue(state);
+    } else {
+        marquee_stop(state->big_marquee);
+        gtk_revealer_set_reveal_child(GTK_REVEALER(state->big_revealer), FALSE);
+        if (state->big_fade_timer > 0) g_source_remove(state->big_fade_timer);
+        state->big_fade_timer = g_timeout_add(16, big_fade_tick, state);
+        gtk_layer_set_keyboard_mode(GTK_WINDOW(state->window),
+                                    GTK_LAYER_SHELL_KEYBOARD_MODE_NONE);
+        if (state->is_expanded && state->revealer) {
+            gtk_revealer_set_reveal_child(GTK_REVEALER(state->revealer), TRUE);
+            if (state->title_marquee) marquee_start(state->title_marquee);
+        }
+        if (!state->is_expanded) reset_idle_timer(state);
+    }
+}
+
+static void on_big_view_clicked(GtkButton *button, gpointer user_data) {
+    (void)button;
+    AppState *state = (AppState *)user_data;
+    big_view_set_open(state, !state->is_big_view);
+}
+
+static void big_view_update_metadata(AppState *state, const gchar *title, const gchar *artist,
+                                      const gchar *art_url, const gchar *source) {
+    if (!state || !state->big_title) return;
+    gtk_label_set_text(GTK_LABEL(state->big_title),
+                       (title && title[0]) ? title : "No Track Playing");
+    gtk_label_set_text(GTK_LABEL(state->big_artist),
+                       (artist && artist[0]) ? artist : "Unknown Artist");
+    if (source) gtk_label_set_text(GTK_LABEL(state->big_source), source);
+
+    const gchar *new_art = art_url ? art_url : "";
+    if (g_strcmp0(state->big_art_url, new_art) != 0) {
+        g_free(state->big_art_url);
+        state->big_art_url = g_strdup(new_art);
+        clear_album_art_container(state->big_cover);
+        load_album_art_to_container(new_art, state->big_cover, 170);
+    }
+    marquee_reset(state->big_marquee);
+    marquee_reset(state->title_marquee);
+}
+
+static gboolean on_window_key_pressed(GtkEventControllerKey *controller, guint keyval,
+                                      guint keycode, GdkModifierType state_flags,
+                                      gpointer user_data) {
+    (void)controller; (void)keycode; (void)state_flags;
+    AppState *state = (AppState *)user_data;
+    if (keyval == GDK_KEY_Escape && state->is_big_view) {
+        big_view_set_open(state, FALSE);
+        return TRUE;
+    }
+    return FALSE;
+}
+
+static GtkWidget* big_view_create(AppState *state) {
+    state->big_visualizer = visualizer_init_sized(430, 44);
+
+    GtkWidget *panel = gtk_box_new(GTK_ORIENTATION_VERTICAL, 12);
+    state->big_panel = panel;
+    gtk_widget_add_css_class(panel, "big-panel");
+
+    GtkWidget *hero = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 18);
+    gtk_widget_add_css_class(hero, "big-hero");
+
+    GtkWidget *cover = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
+    state->big_cover = cover;
+    gtk_widget_add_css_class(cover, "big-art");
+    gtk_widget_set_size_request(cover, 170, 170);
+    gtk_widget_set_valign(cover, GTK_ALIGN_START);
+    gtk_widget_set_overflow(cover, GTK_OVERFLOW_HIDDEN);
+
+    GtkWidget *info = gtk_box_new(GTK_ORIENTATION_VERTICAL, 5);
+    gtk_widget_set_hexpand(info, TRUE);
+
+    GtkWidget *source = gtk_label_new("No Source");
+    state->big_source = source;
+    gtk_widget_add_css_class(source, "big-source");
+    gtk_label_set_xalign(GTK_LABEL(source), 0.0);
+
+    GtkWidget *title = gtk_label_new("No Track Playing");
+    state->big_title = title;
+    gtk_widget_add_css_class(title, "big-title");
+    gtk_label_set_xalign(GTK_LABEL(title), 0.0);
+    gtk_label_set_single_line_mode(GTK_LABEL(title), TRUE);
+
+    GtkWidget *marquee = marquee_wrap(title, 430, 46);
+    state->big_marquee = marquee;
+    gtk_widget_add_css_class(marquee, "big-marquee");
+
+    GtkWidget *artist = gtk_label_new("Unknown Artist");
+    state->big_artist = artist;
+    gtk_widget_add_css_class(artist, "big-artist");
+    gtk_label_set_xalign(GTK_LABEL(artist), 0.0);
+    gtk_label_set_ellipsize(GTK_LABEL(artist), PANGO_ELLIPSIZE_END);
+
+    GtkWidget *progress = gtk_progress_bar_new();
+    state->big_progress = progress;
+    gtk_widget_add_css_class(progress, "big-progress");
+    gtk_progress_bar_set_show_text(GTK_PROGRESS_BAR(progress), FALSE);
+
+    GtkWidget *time = gtk_label_new("--:--");
+    state->big_time = time;
+    gtk_widget_add_css_class(time, "big-time");
+    gtk_label_set_xalign(GTK_LABEL(time), 0.0);
+
+    GtkWidget *viz_wrap = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
+    gtk_widget_add_css_class(viz_wrap, "big-visualizer-wrap");
+    gtk_widget_set_halign(viz_wrap, GTK_ALIGN_START);
+    gtk_widget_add_css_class(state->big_visualizer->container, "big-visualizer");
+    gtk_widget_set_can_target(state->big_visualizer->container, FALSE);
+    gtk_box_append(GTK_BOX(viz_wrap), state->big_visualizer->container);
+
+    gtk_box_append(GTK_BOX(info), source);
+    gtk_box_append(GTK_BOX(info), marquee);
+    gtk_box_append(GTK_BOX(info), artist);
+    gtk_box_append(GTK_BOX(info), progress);
+    gtk_box_append(GTK_BOX(info), time);
+    gtk_box_append(GTK_BOX(info), viz_wrap);
+
+    gtk_box_append(GTK_BOX(hero), cover);
+    gtk_box_append(GTK_BOX(hero), info);
+
+    GtkWidget *search = gtk_search_entry_new();
+    state->big_search = search;
+    gtk_widget_add_css_class(search, "big-search");
+    gtk_search_entry_set_placeholder_text(GTK_SEARCH_ENTRY(search), "Search music, artist...");
+    gtk_widget_set_hexpand(search, TRUE);
+    g_signal_connect(search, "search-changed", G_CALLBACK(on_big_search_changed), state);
+
+    GtkWidget *list_scroll = gtk_scrolled_window_new();
+    state->big_list_scroll = list_scroll;
+    gtk_widget_add_css_class(list_scroll, "big-list-scroll");
+    gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(list_scroll), GTK_POLICY_NEVER, GTK_POLICY_AUTOMATIC);
+    gtk_scrolled_window_set_min_content_height(GTK_SCROLLED_WINDOW(list_scroll), 190);
+    gtk_widget_set_size_request(list_scroll, 650, 200);
+    gtk_widget_set_hexpand(list_scroll, TRUE);
+    gtk_widget_set_vexpand(list_scroll, TRUE);
+
+    GtkWidget *list = gtk_box_new(GTK_ORIENTATION_VERTICAL, 4);
+    state->big_list = list;
+    gtk_widget_add_css_class(list, "big-list");
+    gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(list_scroll), list);
+
+    gtk_box_append(GTK_BOX(panel), hero);
+    gtk_box_append(GTK_BOX(panel), search);
+    gtk_box_append(GTK_BOX(panel), list_scroll);
+
+    GtkWidget *revealer = gtk_revealer_new();
+    state->big_revealer = revealer;
+    gtk_revealer_set_transition_type(GTK_REVEALER(revealer), layout_get_transition_type(state->layout));
+    gtk_revealer_set_transition_duration(GTK_REVEALER(revealer), 360);
+    gtk_revealer_set_child(GTK_REVEALER(revealer), panel);
+    gtk_revealer_set_reveal_child(GTK_REVEALER(revealer), FALSE);
+    return revealer;
+}
 
 static gint64 get_variant_as_int64(GVariant *value) {
     if (value == NULL) return 0;
@@ -1082,6 +1662,7 @@ static void on_position_received(GObject *source_object, GAsyncResult *res, gpoi
     }
 
     char time_str[32];
+    char big_time_str[64];
     double fraction = 0.0;
     gint64 pos_seconds = position / 1000000;
 
@@ -1092,11 +1673,15 @@ static void on_position_received(GObject *source_object, GAsyncResult *res, gpoi
         int mins = rem_seconds / 60;
         int secs = rem_seconds % 60;
         snprintf(time_str, sizeof(time_str), "-%d:%02d", mins, secs);
+        snprintf(big_time_str, sizeof(big_time_str), "%ld:%02ld / %ld:%02ld",
+                 (long)(pos_seconds / 60), (long)(pos_seconds % 60),
+                 (long)(len_seconds / 60), (long)(len_seconds % 60));
         fraction = (double)position / (double)length;
     } else {
         int mins = pos_seconds / 60;
         int secs = pos_seconds % 60;
         snprintf(time_str, sizeof(time_str), "%d:%02d", mins, secs);
+        snprintf(big_time_str, sizeof(big_time_str), "%d:%02d", mins, secs);
         fraction = 0.0;
     }
 
@@ -1107,6 +1692,13 @@ static void on_position_received(GObject *source_object, GAsyncResult *res, gpoi
     g_signal_handlers_block_by_func(state->progress_bar, on_change_value, state);
     gtk_range_set_value(GTK_RANGE(state->progress_bar), fraction);
     g_signal_handlers_unblock_by_func(state->progress_bar, on_change_value, state);
+
+    if (state->big_progress) {
+        gtk_progress_bar_set_fraction(GTK_PROGRESS_BAR(state->big_progress), fraction);
+    }
+    if (state->big_time) {
+        gtk_label_set_text(GTK_LABEL(state->big_time), big_time_str);
+    }
     
             if (state->vertical_display) {
         vertical_display_update_position(state->vertical_display, position, length);
@@ -1270,6 +1862,12 @@ static void update_metadata(AppState *state) {
     }
     
 
+    big_view_update_metadata(state, title, artist, art_url,
+                             gtk_label_get_text(GTK_LABEL(state->source_label)));
+    if (track_changed && state->is_big_view) {
+        big_view_refresh_queue(state);
+    }
+
     g_free(title);
     g_free(artist);
     g_free(art_url);
@@ -1343,6 +1941,8 @@ static void on_player_name_changed(GDBusConnection *connection,
             gtk_label_set_text(GTK_LABEL(state->artist_label), "Waiting for music...");
             gtk_label_set_text(GTK_LABEL(state->source_label), "");
             clear_album_art_container(state->album_cover);
+            big_view_update_metadata(state, NULL, NULL, NULL, "");
+            big_view_refresh_queue(state);
             
             // Try to reconnect after 2 seconds
             if (state->reconnect_timer > 0) {
@@ -1378,6 +1978,7 @@ static void connect_to_player(AppState *state, const gchar *bus_name) {
     g_signal_connect(state->mpris_proxy, "g-properties-changed",
                      G_CALLBACK(on_properties_changed), state);
     update_metadata(state);
+    if (state->is_big_view) big_view_refresh_queue(state);
     
     if (state->volume) {
         state->volume->mpris_proxy = state->mpris_proxy;
@@ -1512,6 +2113,11 @@ static void on_prev_clicked(GtkButton *button, gpointer user_data) {
 
 static void on_expand_clicked(GtkButton *button, gpointer user_data) {
     AppState *state = (AppState *)user_data;
+
+    if (state->is_big_view) {
+        big_view_set_open(state, FALSE);
+        return;
+    }
     
     // SAFETY: Don't process if already transitioning
     if (state->morph_timer > 0) {
@@ -1537,6 +2143,12 @@ static void on_expand_clicked(GtkButton *button, gpointer user_data) {
     gtk_image_set_from_file(GTK_IMAGE(state->expand_icon), icon_path);
     free_path(icon_path);
     gtk_revealer_set_reveal_child(GTK_REVEALER(state->revealer), state->is_expanded);
+    if (state->is_expanded) {
+        marquee_reset(state->title_marquee);
+        if (state->title_marquee) marquee_start(state->title_marquee);
+    } else if (state->title_marquee) {
+        marquee_stop(state->title_marquee);
+    }
     
     // MANAGE IDLE TIMER:
     if (state->is_expanded) {
@@ -1685,8 +2297,11 @@ static void activate(GtkApplication *app, gpointer user_data) {
     GtkWidget *track_title = gtk_label_new("No Track Playing");
     state->track_title = track_title;
     gtk_widget_add_css_class(track_title, "track-title");
-    gtk_label_set_ellipsize(GTK_LABEL(track_title), PANGO_ELLIPSIZE_END);
-    gtk_label_set_max_width_chars(GTK_LABEL(track_title), 20);
+    gtk_label_set_xalign(GTK_LABEL(track_title), 0.0);
+    gtk_label_set_single_line_mode(GTK_LABEL(track_title), TRUE);
+    GtkWidget *title_marquee = marquee_wrap(track_title, 180, 22);
+    state->title_marquee = title_marquee;
+    gtk_widget_add_css_class(title_marquee, "track-marquee");
 
     GtkWidget *artist_label = gtk_label_new("Unknown Artist");
     state->artist_label = artist_label;
@@ -1708,12 +2323,28 @@ static void activate(GtkApplication *app, gpointer user_data) {
     state->time_remaining = time_remaining;
     gtk_widget_add_css_class(time_remaining, "time-remaining");
 
+    GtkWidget *big_view_btn = gtk_button_new();
+    state->big_view_btn = big_view_btn;
+    gtk_widget_set_size_request(big_view_btn, 26, 26);
+    gtk_widget_set_valign(big_view_btn, GTK_ALIGN_CENTER);
+    gtk_widget_set_tooltip_text(big_view_btn, "Open immersive view");
+    gtk_widget_add_css_class(big_view_btn, "big-view-button");
+    gchar *big_icon_path = get_icon_path("immersive-view.svg");
+    GtkWidget *big_icon = gtk_image_new_from_file(big_icon_path);
+    free_path(big_icon_path);
+    gtk_image_set_pixel_size(GTK_IMAGE(big_icon), 14);
+    gtk_button_set_child(GTK_BUTTON(big_view_btn), big_icon);
+    g_signal_connect(big_view_btn, "clicked", G_CALLBACK(on_big_view_clicked), state);
+
     ExpandedWidgets expanded_widgets = {
         .album_cover = album_cover, .source_label = source_label,
-        .track_title = track_title, .artist_label = artist_label,
-        .progress_bar = progress_bar, .time_remaining = time_remaining
+        .track_title = title_marquee, .artist_label = artist_label,
+        .progress_bar = progress_bar, .time_remaining = time_remaining,
+        .big_view_btn = big_view_btn
     };
     GtkWidget *expanded_section = layout_create_expanded_section(state->layout, &expanded_widgets);
+
+    GtkWidget *big_revealer = big_view_create(state);
 
     // Initialize volume
     state->volume = volume_init(NULL, state->layout->is_vertical);
@@ -1974,7 +2605,12 @@ if (state->layout->is_vertical) {
     
     // Create main container
     GtkWidget *main_container = layout_create_main_container(state->layout, 
-        final_control_widget, revealer);
+        final_control_widget, revealer, big_revealer);
+
+    GtkEventController *key_controller = gtk_event_controller_key_new();
+    gtk_event_controller_set_propagation_phase(key_controller, GTK_PHASE_CAPTURE);
+    g_signal_connect(key_controller, "key-pressed", G_CALLBACK(on_window_key_pressed), state);
+    gtk_widget_add_controller(window, key_controller);
 
     // ========================================
     // WINDOW REVEALER
@@ -2144,12 +2780,28 @@ static void on_shutdown(GtkApplication *app, gpointer user_data) {
         g_source_remove(state->reconnect_timer);
         state->reconnect_timer = 0;
     }
+    if (state->big_fade_timer > 0) {
+        g_source_remove(state->big_fade_timer);
+        state->big_fade_timer = 0;
+    }
+    marquee_stop(state->title_marquee);
+    marquee_stop(state->big_marquee);
     
     // Cleanup subsystems
     if (state->visualizer) {
         visualizer_cleanup(state->visualizer);
         state->visualizer = NULL;
     }
+    if (state->big_visualizer) {
+        visualizer_cleanup(state->big_visualizer);
+        state->big_visualizer = NULL;
+    }
+    if (state->queue_tracks) {
+        g_ptr_array_free(state->queue_tracks, TRUE);
+        state->queue_tracks = NULL;
+    }
+    g_free(state->big_art_url);
+    state->big_art_url = NULL;
     if (state->vertical_display) {
         vertical_display_cleanup(state->vertical_display);
         state->vertical_display = NULL;

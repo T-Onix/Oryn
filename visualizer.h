@@ -27,10 +27,13 @@ typedef struct {
     guint render_timer;
     guint fade_timer;
     gdouble fade_opacity;
+    gint width;
+    gint max_height;
 } VisualizerState;
 
 // Initialize visualizer (horizontal layout only)
 VisualizerState* visualizer_init();
+VisualizerState* visualizer_init_sized(gint width, gint max_height);
 
 // Show/hide visualizer (fades in/out)
 void visualizer_show(VisualizerState *state);

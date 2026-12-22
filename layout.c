@@ -346,7 +346,11 @@ GtkWidget* layout_create_expanded_section(LayoutConfig *config, ExpandedWidgets 
         gtk_widget_set_valign(expanded_section, GTK_ALIGN_CENTER);
         
         gtk_box_append(GTK_BOX(expanded_section), widgets->album_cover);
-        gtk_box_append(GTK_BOX(expanded_section), widgets->source_label);
+        GtkWidget *header = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
+        gtk_widget_set_hexpand(widgets->source_label, TRUE);
+        gtk_box_append(GTK_BOX(header), widgets->source_label);
+        if (widgets->big_view_btn) gtk_box_append(GTK_BOX(header), widgets->big_view_btn);
+        gtk_box_append(GTK_BOX(expanded_section), header);
         gtk_box_append(GTK_BOX(expanded_section), widgets->track_title);
         gtk_box_append(GTK_BOX(expanded_section), widgets->artist_label);
         gtk_box_append(GTK_BOX(expanded_section), widgets->progress_bar);
@@ -364,16 +368,23 @@ GtkWidget* layout_create_expanded_section(LayoutConfig *config, ExpandedWidgets 
         gtk_widget_set_valign(info_panel, GTK_ALIGN_CENTER);
         
         gtk_label_set_xalign(GTK_LABEL(widgets->source_label), 0.0);
-        gtk_label_set_xalign(GTK_LABEL(widgets->track_title), 0.0);
+        if (GTK_IS_LABEL(widgets->track_title)) {
+            gtk_label_set_xalign(GTK_LABEL(widgets->track_title), 0.0);
+            gtk_label_set_max_width_chars(GTK_LABEL(widgets->track_title), 25);
+        }
         gtk_label_set_xalign(GTK_LABEL(widgets->artist_label), 0.0);
         gtk_label_set_xalign(GTK_LABEL(widgets->time_remaining), 0.0);
         
         // Increase max width for horizontal layout
-        gtk_label_set_max_width_chars(GTK_LABEL(widgets->track_title), 25);
         gtk_label_set_max_width_chars(GTK_LABEL(widgets->artist_label), 25);
         gtk_widget_set_size_request(widgets->progress_bar, 180, 4);
         
-        gtk_box_append(GTK_BOX(info_panel), widgets->source_label);
+        GtkWidget *header = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
+        gtk_widget_set_hexpand(widgets->source_label, TRUE);
+        gtk_box_append(GTK_BOX(header), widgets->source_label);
+        if (widgets->big_view_btn) gtk_box_append(GTK_BOX(header), widgets->big_view_btn);
+
+        gtk_box_append(GTK_BOX(info_panel), header);
         gtk_box_append(GTK_BOX(info_panel), widgets->track_title);
         gtk_box_append(GTK_BOX(info_panel), widgets->artist_label);
         gtk_box_append(GTK_BOX(info_panel), widgets->progress_bar);
@@ -392,7 +403,8 @@ GtkWidget* layout_create_expanded_section(LayoutConfig *config, ExpandedWidgets 
 
 GtkWidget* layout_create_main_container(LayoutConfig *config,
                                          GtkWidget *control_bar,
-                                         GtkWidget *revealer) {
+                                         GtkWidget *revealer,
+                                         GtkWidget *big_revealer) {
     GtkOrientation orientation = config->is_vertical ? GTK_ORIENTATION_HORIZONTAL : GTK_ORIENTATION_VERTICAL;
     GtkWidget *main_container = gtk_box_new(orientation, 0);
     
@@ -403,13 +415,16 @@ GtkWidget* layout_create_main_container(LayoutConfig *config,
     if (config->is_vertical) {
         // Vertical: control bar on edge, revealer slides outward
         gtk_box_append(GTK_BOX(main_container), control_bar);
+        gtk_box_append(GTK_BOX(main_container), big_revealer);
         gtk_box_append(GTK_BOX(main_container), revealer);
     } else {
         // Horizontal: order depends on top or bottom
         if (config->edge == EDGE_TOP) {
             gtk_box_append(GTK_BOX(main_container), control_bar);
             gtk_box_append(GTK_BOX(main_container), revealer);
+            gtk_box_append(GTK_BOX(main_container), big_revealer);
         } else {
+            gtk_box_append(GTK_BOX(main_container), big_revealer);
             gtk_box_append(GTK_BOX(main_container), revealer);
             gtk_box_append(GTK_BOX(main_container), control_bar);
         }
