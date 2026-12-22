@@ -463,15 +463,24 @@ overlay {
     line-height: 1.2;
 }
 
+
+.view-backdrop {
+    background: transparent;
+}
+
+.view-backdrop.active {
+    background-color: rgba(0, 0, 0, 0.18);
+}
+
 /* ========================================
-   Big View (God Mode)
+   Immersive View
    ======================================== */
 
 .track-marquee {
     background: transparent;
 }
 
-.big-view-button {
+.immersive-view-button {
     padding: 0;
     margin: 0;
     min-width: 26px;
@@ -483,18 +492,18 @@ overlay {
     transition: all 0.22s cubic-bezier(0.4, 0, 0.2, 1);
 }
 
-.big-view-button:hover {
+.immersive-view-button:hover {
     background: linear-gradient(135deg, var(--btn-expand-hover), var(--btn-expand-hover-secondary));
     border-color: var(--border-expand-hover);
     box-shadow: 0 0 14px var(--shadow-expand);
     transform: scale(1.1) rotate(8deg);
 }
 
-.big-view-button:active {
+.immersive-view-button:active {
     transform: scale(0.94);
 }
 
-.big-panel {
+.immersive-panel {
     background: linear-gradient(145deg, var(--bg-primary), var(--bg-secondary));
     border-radius: var(--border-radius-section);
     border: 1px solid var(--border-primary);
@@ -503,14 +512,14 @@ overlay {
                 inset 0 1px 0 rgba(255, 255, 255, 0.08);
 }
 
-.big-art {
+.immersive-art {
     background: linear-gradient(135deg, var(--bg-album-cover), var(--bg-album-secondary));
     border-radius: var(--border-radius-album);
     border: 1px solid var(--border-button);
     box-shadow: 0 8px 28px var(--shadow-button);
 }
 
-.big-source {
+.immersive-source {
     color: var(--text-muted);
     font-size: 11px;
     font-weight: 700;
@@ -518,54 +527,54 @@ overlay {
     letter-spacing: 1.2px;
 }
 
-.big-marquee {
+.immersive-marquee {
     background: transparent;
 }
 
-.big-title {
+.immersive-title {
     color: var(--text-primary);
     font-size: 26px;
     font-weight: 800;
     letter-spacing: -0.3px;
 }
 
-.big-artist {
+.immersive-artist {
     color: var(--text-secondary);
     font-size: 14px;
     font-weight: 600;
 }
 
-.big-time {
+.immersive-time {
     color: var(--text-tertiary);
     font-size: 11px;
     font-weight: 600;
     letter-spacing: 0.3px;
 }
 
-.big-progress trough {
+.immersive-progress trough {
     background: var(--progress-bg);
     border-radius: var(--border-radius-progress);
     min-height: 5px;
 }
 
-.big-progress progress {
+.immersive-progress progress {
     background: linear-gradient(90deg, var(--progress-fill-start), var(--progress-fill-end));
     border-radius: var(--border-radius-progress);
     min-height: 5px;
 }
 
-.big-visualizer .visualizer-bar {
+.immersive-visualizer .visualizer-bar {
     border-radius: 2px;
 }
 
-.big-visualizer-wrap {
+.immersive-visualizer-wrap {
     background: rgba(255, 255, 255, 0.035);
     border-radius: 12px;
     padding: 4px 8px;
     border: 1px solid rgba(255, 255, 255, 0.06);
 }
 
-.big-search {
+.immersive-search {
     background: var(--bg-album-cover);
     color: var(--text-primary);
     border: 1px solid var(--border-primary);
@@ -576,23 +585,23 @@ overlay {
     transition: all 0.2s ease;
 }
 
-.big-search:focus-within,
-.big-search:focus {
+.immersive-search:focus-within,
+.immersive-search:focus {
     border-color: var(--border-expand-hover);
     box-shadow: 0 0 0 2px var(--shadow-focus);
 }
 
-.big-list-scroll {
+.immersive-list-scroll {
     background: rgba(0, 0, 0, 0.12);
     border-radius: 12px;
     border: 1px solid rgba(255, 255, 255, 0.05);
 }
 
-.big-list {
+.immersive-list {
     padding: 6px;
 }
 
-.big-track-row {
+.immersive-track-row {
     background: transparent;
     border: none;
     border-radius: 10px;
@@ -602,46 +611,46 @@ overlay {
     transition: all 0.18s ease;
 }
 
-.big-track-row:hover {
+.immersive-track-row:hover {
     background: rgba(255, 255, 255, 0.07);
     transform: translateX(3px);
 }
 
-.big-track-row.current {
+.immersive-track-row.current {
     background: linear-gradient(90deg,
         var(--btn-expand-hover),
         var(--btn-expand-secondary));
     box-shadow: 0 3px 14px var(--shadow-expand);
 }
 
-.big-track-num {
+.immersive-track-num {
     color: var(--text-muted);
     font-size: 11px;
     font-weight: 700;
     min-width: 26px;
 }
 
-.big-track-row.current .big-track-num {
+.immersive-track-row.current .immersive-track-num {
     color: var(--text-primary);
 }
 
-.big-track-title {
+.immersive-track-title {
     color: var(--text-primary);
     font-size: 13px;
     font-weight: 700;
 }
 
-.big-track-artist {
+.immersive-track-artist {
     color: var(--text-secondary);
     font-size: 11px;
     font-weight: 500;
 }
 
-.big-track-row.current .big-track-artist {
+.immersive-track-row.current .immersive-track-artist {
     color: var(--text-primary);
 }
 
-.big-empty {
+.immersive-empty {
     color: var(--text-muted);
     font-size: 12px;
     padding: 24px;

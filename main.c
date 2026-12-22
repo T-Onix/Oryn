@@ -19,6 +19,9 @@
 typedef struct {
     GtkWidget *window;
     GtkWidget *window_revealer;
+    GtkWidget *window_overlay;
+    GtkWidget *view_backdrop;
+    gboolean capture_active;
     GtkWidget *revealer;
     GtkWidget *play_icon;
     GtkWidget *expand_icon;
@@ -77,27 +80,27 @@ typedef struct {
 
     GtkWidget *title_marquee;
 
-    // Big view
-    gboolean is_big_view;
-    GtkWidget *big_revealer;
-    GtkWidget *big_panel;
-    GtkWidget *big_cover;
-    GtkWidget *big_title;
-    GtkWidget *big_marquee;
-    GtkWidget *big_artist;
-    GtkWidget *big_source;
-    GtkWidget *big_time;
-    GtkWidget *big_progress;
-    GtkWidget *big_search;
-    GtkWidget *big_list;
-    GtkWidget *big_list_scroll;
-    VisualizerState *big_visualizer;
-    GtkWidget *big_view_btn;
+    // Immersive view
+    gboolean is_immersive_view;
+    GtkWidget *immersive_revealer;
+    GtkWidget *immersive_panel;
+    GtkWidget *immersive_cover;
+    GtkWidget *immersive_title;
+    GtkWidget *immersive_marquee;
+    GtkWidget *immersive_artist;
+    GtkWidget *immersive_source;
+    GtkWidget *immersive_time;
+    GtkWidget *immersive_progress;
+    GtkWidget *immersive_search;
+    GtkWidget *immersive_list;
+    GtkWidget *immersive_list_scroll;
+    VisualizerState *immersive_visualizer;
+    GtkWidget *immersive_view_btn;
     GPtrArray *queue_tracks;
     gint queue_current_pos;
-    gchar *big_art_url;
-    gdouble big_opacity;
-    guint big_fade_timer;
+    gchar *immersive_art_url;
+    gdouble immersive_opacity;
+    guint immersive_fade_timer;
 } AppState;
 
 typedef struct {
@@ -127,12 +130,15 @@ static gboolean enter_vertical_idle_mode(gpointer user_data);
 static void exit_vertical_idle_mode(AppState *state);
 static void find_active_player(AppState *state);
 static void on_shutdown(GtkApplication *app, gpointer user_data);
-static void big_view_set_open(AppState *state, gboolean open);
-static void big_view_refresh_queue(AppState *state);
-static void big_view_update_metadata(AppState *state, const gchar *title, const gchar *artist, const gchar *art_url, const gchar *source);
+static void immersive_view_set_open(AppState *state, gboolean open);
+static void immersive_view_refresh_queue(AppState *state);
+static void immersive_view_update_metadata(AppState *state, const gchar *title, const gchar *artist, const gchar *art_url, const gchar *source);
 static void marquee_start(GtkWidget *widget);
 static void marquee_stop(GtkWidget *widget);
 static void marquee_reset(GtkWidget *widget);
+static void set_capture_mode(AppState *state, gboolean enabled);
+static void set_expanded_state(AppState *state, gboolean expanded);
+static void sync_ghost_button_icons(AppState *state);
 
 // Helper to re-enable CSS transitions after animation
 static gboolean re_enable_transitions(gpointer user_data) {
@@ -398,14 +404,75 @@ static gboolean delayed_control_bar_resize_vertical(gpointer user_data) {
     return G_SOURCE_REMOVE;
 }
 
+static void set_capture_mode(AppState *state, gboolean enabled) {
+    if (!state || !state->window || !state->window_revealer) return;
+    if (state->capture_active == enabled) return;
+    state->capture_active = enabled;
+
+    GtkWindow *window = GTK_WINDOW(state->window);
+    GtkWidget *content = state->window_revealer;
+    LayoutConfig *cfg = state->layout;
+
+    if (enabled) {
+        GdkDisplay *display = gtk_widget_get_display(state->window);
+        GdkSurface *surface = gtk_native_get_surface(GTK_NATIVE(state->window));
+        GdkMonitor *monitor = surface ? gdk_display_get_monitor_at_surface(display, surface) : NULL;
+        GdkRectangle geom = {0};
+        if (monitor) gdk_monitor_get_geometry(monitor, &geom);
+        gtk_window_set_resizable(window, TRUE);
+        if (geom.width > 0 && geom.height > 0) {
+            gtk_window_set_default_size(window, geom.width, geom.height);
+        }
+        gtk_layer_set_exclusive_zone(window, -1);
+        gtk_layer_set_anchor(window, GTK_LAYER_SHELL_EDGE_LEFT, TRUE);
+        gtk_layer_set_anchor(window, GTK_LAYER_SHELL_EDGE_RIGHT, TRUE);
+        gtk_layer_set_anchor(window, GTK_LAYER_SHELL_EDGE_TOP, TRUE);
+        gtk_layer_set_anchor(window, GTK_LAYER_SHELL_EDGE_BOTTOM, TRUE);
+        gtk_layer_set_margin(window, GTK_LAYER_SHELL_EDGE_LEFT, 0);
+        gtk_layer_set_margin(window, GTK_LAYER_SHELL_EDGE_RIGHT, 0);
+        gtk_layer_set_margin(window, GTK_LAYER_SHELL_EDGE_TOP, 0);
+        gtk_layer_set_margin(window, GTK_LAYER_SHELL_EDGE_BOTTOM, 0);
+
+        gtk_widget_set_margin_start(content, cfg->edge == EDGE_LEFT ? cfg->margin : 0);
+        gtk_widget_set_margin_end(content, cfg->edge == EDGE_RIGHT ? cfg->margin : 0);
+        gtk_widget_set_margin_top(content, cfg->edge == EDGE_TOP ? cfg->margin : 0);
+        gtk_widget_set_margin_bottom(content, cfg->edge == EDGE_BOTTOM ? cfg->margin : 0);
+
+        if (state->view_backdrop) {
+            gtk_widget_set_can_target(state->view_backdrop, TRUE);
+            gtk_widget_add_css_class(state->view_backdrop, "active");
+        }
+    } else {
+        gtk_window_set_resizable(window, FALSE);
+        gtk_layer_set_exclusive_zone(window, cfg->exclusive_zone);
+        gtk_layer_set_margin(window, GTK_LAYER_SHELL_EDGE_LEFT, 0);
+        gtk_layer_set_margin(window, GTK_LAYER_SHELL_EDGE_RIGHT, 0);
+        gtk_layer_set_margin(window, GTK_LAYER_SHELL_EDGE_TOP, 0);
+        gtk_layer_set_margin(window, GTK_LAYER_SHELL_EDGE_BOTTOM, 0);
+        layout_setup_window_anchors(window, cfg);
+
+        gtk_widget_set_margin_start(content, 0);
+        gtk_widget_set_margin_end(content, 0);
+        gtk_widget_set_margin_top(content, 0);
+        gtk_widget_set_margin_bottom(content, 0);
+
+        if (state->view_backdrop) {
+            gtk_widget_remove_css_class(state->view_backdrop, "active");
+            gtk_widget_set_can_target(state->view_backdrop, FALSE);
+        }
+    }
+    gtk_widget_queue_resize(state->window);
+}
+
 // FIXED: Smooth contract animation callback
 static void on_revealer_transition_done(GObject *revealer_obj, GParamSpec *pspec, gpointer user_data) {
     AppState *state = (AppState *)user_data;
     if (!gtk_revealer_get_child_revealed(GTK_REVEALER(revealer_obj))) {
-        if (state->is_big_view) {
+        if (state->is_immersive_view) {
             gtk_widget_queue_resize(state->window);
             return;
         }
+        if (!state->is_expanded) set_capture_mode(state, FALSE);
         // SMOOTH CONTRACT ANIMATION: Set proper control bar size after transition
         if (state->layout->is_vertical) {
             gtk_window_set_default_size(GTK_WINDOW(state->window), -1, 60);
@@ -421,6 +488,7 @@ static void on_revealer_transition_done(GObject *revealer_obj, GParamSpec *pspec
 static void on_window_hide_complete(GObject *revealer, GParamSpec *pspec, gpointer user_data) {
     AppState *state = (AppState *)user_data;
     if (!gtk_revealer_get_child_revealed(GTK_REVEALER(state->window_revealer))) {
+        set_capture_mode(state, FALSE);
         gtk_widget_set_visible(state->window, FALSE);
     }
 }
@@ -431,8 +499,8 @@ static gboolean handle_sigusr1(gpointer user_data) {
     
     if (!global_state->is_visible) {
         // HIDE
-        if (global_state->is_big_view) {
-            big_view_set_open(global_state, FALSE);
+        if (global_state->is_immersive_view) {
+            immersive_view_set_open(global_state, FALSE);
         }
         if (global_state->is_idle_mode) {
             if (global_state->visualizer) {
@@ -450,8 +518,7 @@ static gboolean handle_sigusr1(gpointer user_data) {
         }
         
         if (global_state->is_expanded) {
-            global_state->is_expanded = FALSE;
-            gtk_revealer_set_reveal_child(GTK_REVEALER(global_state->revealer), FALSE);
+            set_expanded_state(global_state, FALSE);
         }
         gtk_revealer_set_reveal_child(GTK_REVEALER(global_state->window_revealer), FALSE);
     } else {
@@ -493,8 +560,8 @@ static gboolean handle_sigusr1(gpointer user_data) {
 static gboolean handle_sigusr2(gpointer user_data) {
     if (!global_state) return G_SOURCE_CONTINUE;
     if (!global_state->is_visible) return G_SOURCE_CONTINUE;
-    if (global_state->is_big_view) {
-        big_view_set_open(global_state, FALSE);
+    if (global_state->is_immersive_view) {
+        immersive_view_set_open(global_state, FALSE);
         return G_SOURCE_CONTINUE;
     }
     
@@ -509,6 +576,7 @@ static gboolean handle_sigusr2(gpointer user_data) {
         }
         
         if (global_state->is_expanded) {
+            set_capture_mode(global_state, TRUE);
             // Cancel idle timer while expanded
             if (global_state->idle_timer > 0) {
                 g_source_remove(global_state->idle_timer);
@@ -1069,7 +1137,7 @@ static GtkWidget* marquee_wrap(GtkWidget *label, gint width, gint height) {
 }
 
 // =============================================================================
-// BIG VIEW
+// IMMERSIVE VIEW
 // =============================================================================
 
 static void queue_track_free(gpointer data) {
@@ -1219,30 +1287,30 @@ static gboolean mpd_play_pos(gint pos) {
     return ok;
 }
 
-static gboolean big_queue_refresh_timeout(gpointer user_data) {
+static gboolean immersive_queue_refresh_timeout(gpointer user_data) {
     AppState *state = (AppState *)user_data;
-    big_view_refresh_queue(state);
+    immersive_view_refresh_queue(state);
     return G_SOURCE_REMOVE;
 }
 
-static void on_big_track_clicked(GtkButton *button, gpointer user_data) {
+static void on_immersive_track_clicked(GtkButton *button, gpointer user_data) {
     AppState *state = (AppState *)user_data;
     gint pos = GPOINTER_TO_INT(g_object_get_data(G_OBJECT(button), "mpd-pos"));
     if (mpd_play_pos(pos)) {
         state->queue_current_pos = pos;
-        big_view_refresh_queue(state);
-        g_timeout_add(600, big_queue_refresh_timeout, state);
+        immersive_view_refresh_queue(state);
+        g_timeout_add(600, immersive_queue_refresh_timeout, state);
     }
 }
 
-static void big_view_rebuild_list(AppState *state) {
-    if (!state->big_list) return;
+static void immersive_view_rebuild_list(AppState *state) {
+    if (!state->immersive_list) return;
     GtkWidget *child;
-    while ((child = gtk_widget_get_first_child(state->big_list))) {
-        gtk_box_remove(GTK_BOX(state->big_list), child);
+    while ((child = gtk_widget_get_first_child(state->immersive_list))) {
+        gtk_box_remove(GTK_BOX(state->immersive_list), child);
     }
 
-    const gchar *query = state->big_search ? gtk_editable_get_text(GTK_EDITABLE(state->big_search)) : "";
+    const gchar *query = state->immersive_search ? gtk_editable_get_text(GTK_EDITABLE(state->immersive_search)) : "";
     gchar *needle = (query && query[0]) ? g_utf8_strdown(query, -1) : NULL;
     gint shown = 0;
 
@@ -1256,24 +1324,24 @@ static void big_view_rebuild_list(AppState *state) {
         }
 
         GtkWidget *row = gtk_button_new();
-        gtk_widget_add_css_class(row, "big-track-row");
+        gtk_widget_add_css_class(row, "immersive-track-row");
         if (track->pos == state->queue_current_pos) gtk_widget_add_css_class(row, "current");
 
         GtkWidget *inner = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 10);
         gchar num_buf[16];
         snprintf(num_buf, sizeof(num_buf), "%02d", track->pos + 1);
         GtkWidget *num = gtk_label_new(num_buf);
-        gtk_widget_add_css_class(num, "big-track-num");
+        gtk_widget_add_css_class(num, "immersive-track-num");
         gtk_label_set_xalign(GTK_LABEL(num), 0.5);
 
         GtkWidget *text = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
         gtk_widget_set_hexpand(text, TRUE);
         GtkWidget *title = gtk_label_new(track->title ? track->title : "Unknown");
-        gtk_widget_add_css_class(title, "big-track-title");
+        gtk_widget_add_css_class(title, "immersive-track-title");
         gtk_label_set_xalign(GTK_LABEL(title), 0.0);
         gtk_label_set_ellipsize(GTK_LABEL(title), PANGO_ELLIPSIZE_END);
         GtkWidget *artist = gtk_label_new(track->artist ? track->artist : "");
-        gtk_widget_add_css_class(artist, "big-track-artist");
+        gtk_widget_add_css_class(artist, "immersive-track-artist");
         gtk_label_set_xalign(GTK_LABEL(artist), 0.0);
         gtk_label_set_ellipsize(GTK_LABEL(artist), PANGO_ELLIPSIZE_END);
 
@@ -1283,8 +1351,8 @@ static void big_view_rebuild_list(AppState *state) {
         gtk_box_append(GTK_BOX(inner), text);
         gtk_button_set_child(GTK_BUTTON(row), inner);
         g_object_set_data(G_OBJECT(row), "mpd-pos", GINT_TO_POINTER(track->pos));
-        g_signal_connect(row, "clicked", G_CALLBACK(on_big_track_clicked), state);
-        gtk_box_append(GTK_BOX(state->big_list), row);
+        g_signal_connect(row, "clicked", G_CALLBACK(on_immersive_track_clicked), state);
+        gtk_box_append(GTK_BOX(state->immersive_list), row);
         shown++;
     }
     g_free(needle);
@@ -1294,12 +1362,12 @@ static void big_view_rebuild_list(AppState *state) {
             (state->queue_tracks && state->queue_tracks->len > 0)
                 ? "No tracks match your search"
                 : "Playlist queue is not available for this player");
-        gtk_widget_add_css_class(empty, "big-empty");
-        gtk_box_append(GTK_BOX(state->big_list), empty);
+        gtk_widget_add_css_class(empty, "immersive-empty");
+        gtk_box_append(GTK_BOX(state->immersive_list), empty);
     }
 }
 
-static void big_view_refresh_queue(AppState *state) {
+static void immersive_view_refresh_queue(AppState *state) {
     if (!state->queue_tracks) {
         state->queue_tracks = g_ptr_array_new_with_free_func(queue_track_free);
     }
@@ -1308,36 +1376,36 @@ static void big_view_refresh_queue(AppState *state) {
     if (state->current_player && strstr(state->current_player, "mpd")) {
         queue_fetch_mpd(state->queue_tracks, &state->queue_current_pos);
     }
-    big_view_rebuild_list(state);
+    immersive_view_rebuild_list(state);
 }
 
-static void on_big_search_changed(GtkSearchEntry *entry, gpointer user_data) {
+static void on_immersive_search_changed(GtkSearchEntry *entry, gpointer user_data) {
     (void)entry;
-    big_view_rebuild_list((AppState *)user_data);
+    immersive_view_rebuild_list((AppState *)user_data);
 }
 
-static gboolean big_fade_tick(gpointer user_data) {
+static gboolean immersive_fade_tick(gpointer user_data) {
     AppState *state = (AppState *)user_data;
-    gdouble target = state->is_big_view ? 1.0 : 0.0;
-    if (target > state->big_opacity) {
-        state->big_opacity += 0.12;
-        if (state->big_opacity > 1.0) state->big_opacity = 1.0;
+    gdouble target = state->is_immersive_view ? 1.0 : 0.0;
+    if (target > state->immersive_opacity) {
+        state->immersive_opacity += 0.12;
+        if (state->immersive_opacity > 1.0) state->immersive_opacity = 1.0;
     } else {
-        state->big_opacity -= 0.15;
-        if (state->big_opacity < 0.0) state->big_opacity = 0.0;
+        state->immersive_opacity -= 0.15;
+        if (state->immersive_opacity < 0.0) state->immersive_opacity = 0.0;
     }
-    if (state->big_panel) gtk_widget_set_opacity(state->big_panel, state->big_opacity);
-    if (state->big_opacity == target) {
-        state->big_fade_timer = 0;
+    if (state->immersive_panel) gtk_widget_set_opacity(state->immersive_panel, state->immersive_opacity);
+    if (state->immersive_opacity == target) {
+        state->immersive_fade_timer = 0;
         return G_SOURCE_REMOVE;
     }
     return G_SOURCE_CONTINUE;
 }
 
-static void big_view_set_open(AppState *state, gboolean open) {
-    if (!state || !state->big_revealer) return;
-    if (open == state->is_big_view) return;
-    state->is_big_view = open;
+static void immersive_view_set_open(AppState *state, gboolean open) {
+    if (!state || !state->immersive_revealer) return;
+    if (open == state->is_immersive_view) return;
+    state->is_immersive_view = open;
 
     if (open) {
         if (state->is_idle_mode) exit_idle_mode(state);
@@ -1345,63 +1413,62 @@ static void big_view_set_open(AppState *state, gboolean open) {
             g_source_remove(state->idle_timer);
             state->idle_timer = 0;
         }
+        set_capture_mode(state, TRUE);
+        set_expanded_state(state, FALSE);
         if (state->revealer) gtk_revealer_set_reveal_child(GTK_REVEALER(state->revealer), FALSE);
-        state->big_opacity = 0.0;
-        if (state->big_panel) gtk_widget_set_opacity(state->big_panel, 0.0);
-        gtk_revealer_set_reveal_child(GTK_REVEALER(state->big_revealer), TRUE);
-        if (state->big_fade_timer > 0) g_source_remove(state->big_fade_timer);
-        state->big_fade_timer = g_timeout_add(16, big_fade_tick, state);
-        if (state->big_visualizer && !state->big_visualizer->is_running) {
-            visualizer_start(state->big_visualizer);
+        state->immersive_opacity = 0.0;
+        if (state->immersive_panel) gtk_widget_set_opacity(state->immersive_panel, 0.0);
+        gtk_revealer_set_reveal_child(GTK_REVEALER(state->immersive_revealer), TRUE);
+        if (state->immersive_fade_timer > 0) g_source_remove(state->immersive_fade_timer);
+        state->immersive_fade_timer = g_timeout_add(16, immersive_fade_tick, state);
+        if (state->immersive_visualizer && !state->immersive_visualizer->is_running) {
+            visualizer_start(state->immersive_visualizer);
         }
-        marquee_reset(state->big_marquee);
-        if (state->big_marquee) {
-            gtk_widget_set_visible(state->big_marquee, TRUE);
-            marquee_start(state->big_marquee);
+        marquee_reset(state->immersive_marquee);
+        if (state->immersive_marquee) {
+            gtk_widget_set_visible(state->immersive_marquee, TRUE);
+            marquee_start(state->immersive_marquee);
         }
         if (state->title_marquee) marquee_stop(state->title_marquee);
         gtk_layer_set_keyboard_mode(GTK_WINDOW(state->window),
                                     GTK_LAYER_SHELL_KEYBOARD_MODE_ON_DEMAND);
-        if (state->big_search) gtk_widget_grab_focus(state->big_search);
-        big_view_refresh_queue(state);
+        if (state->immersive_search) gtk_widget_grab_focus(state->immersive_search);
+        immersive_view_refresh_queue(state);
     } else {
-        marquee_stop(state->big_marquee);
-        gtk_revealer_set_reveal_child(GTK_REVEALER(state->big_revealer), FALSE);
-        if (state->big_fade_timer > 0) g_source_remove(state->big_fade_timer);
-        state->big_fade_timer = g_timeout_add(16, big_fade_tick, state);
+        marquee_stop(state->immersive_marquee);
+        gtk_revealer_set_reveal_child(GTK_REVEALER(state->immersive_revealer), FALSE);
+        if (state->immersive_fade_timer > 0) g_source_remove(state->immersive_fade_timer);
+        state->immersive_fade_timer = g_timeout_add(16, immersive_fade_tick, state);
         gtk_layer_set_keyboard_mode(GTK_WINDOW(state->window),
                                     GTK_LAYER_SHELL_KEYBOARD_MODE_NONE);
-        if (state->is_expanded && state->revealer) {
-            gtk_revealer_set_reveal_child(GTK_REVEALER(state->revealer), TRUE);
-            if (state->title_marquee) marquee_start(state->title_marquee);
-        }
+        if (state->is_expanded) set_expanded_state(state, FALSE);
         if (!state->is_expanded) reset_idle_timer(state);
     }
 }
 
-static void on_big_view_clicked(GtkButton *button, gpointer user_data) {
+static void on_immersive_view_clicked(GtkButton *button, gpointer user_data) {
     (void)button;
     AppState *state = (AppState *)user_data;
-    big_view_set_open(state, !state->is_big_view);
+    immersive_view_set_open(state, !state->is_immersive_view);
 }
 
-static void big_view_update_metadata(AppState *state, const gchar *title, const gchar *artist,
+static void immersive_view_update_metadata(AppState *state, const gchar *title, const gchar *artist,
                                       const gchar *art_url, const gchar *source) {
-    if (!state || !state->big_title) return;
-    gtk_label_set_text(GTK_LABEL(state->big_title),
+    if (!state || !state->immersive_title) return;
+    gtk_label_set_text(GTK_LABEL(state->immersive_title),
                        (title && title[0]) ? title : "No Track Playing");
-    gtk_label_set_text(GTK_LABEL(state->big_artist),
+    gtk_label_set_text(GTK_LABEL(state->immersive_artist),
                        (artist && artist[0]) ? artist : "Unknown Artist");
-    if (source) gtk_label_set_text(GTK_LABEL(state->big_source), source);
+    if (source) gtk_label_set_text(GTK_LABEL(state->immersive_source), source);
 
     const gchar *new_art = art_url ? art_url : "";
-    if (g_strcmp0(state->big_art_url, new_art) != 0) {
-        g_free(state->big_art_url);
-        state->big_art_url = g_strdup(new_art);
-        clear_album_art_container(state->big_cover);
-        load_album_art_to_container(new_art, state->big_cover, 170);
+    if (g_strcmp0(state->immersive_art_url, new_art) != 0) {
+        g_free(state->immersive_art_url);
+        state->immersive_art_url = g_strdup(new_art);
+        clear_album_art_container(state->immersive_cover);
+        load_album_art_to_container(new_art, state->immersive_cover, 170);
     }
-    marquee_reset(state->big_marquee);
+    marquee_reset(state->immersive_marquee);
     marquee_reset(state->title_marquee);
 }
 
@@ -1410,26 +1477,34 @@ static gboolean on_window_key_pressed(GtkEventControllerKey *controller, guint k
                                       gpointer user_data) {
     (void)controller; (void)keycode; (void)state_flags;
     AppState *state = (AppState *)user_data;
-    if (keyval == GDK_KEY_Escape && state->is_big_view) {
-        big_view_set_open(state, FALSE);
-        return TRUE;
+    if (keyval == GDK_KEY_Escape) {
+        gboolean handled = FALSE;
+        if (state->is_immersive_view) {
+            immersive_view_set_open(state, FALSE);
+            handled = TRUE;
+        }
+        if (state->is_expanded) {
+            set_expanded_state(state, FALSE);
+            handled = TRUE;
+        }
+        return handled;
     }
     return FALSE;
 }
 
-static GtkWidget* big_view_create(AppState *state) {
-    state->big_visualizer = visualizer_init_sized(430, 44);
+static GtkWidget* immersive_view_create(AppState *state) {
+    state->immersive_visualizer = visualizer_init_sized(430, 44);
 
     GtkWidget *panel = gtk_box_new(GTK_ORIENTATION_VERTICAL, 12);
-    state->big_panel = panel;
-    gtk_widget_add_css_class(panel, "big-panel");
+    state->immersive_panel = panel;
+    gtk_widget_add_css_class(panel, "immersive-panel");
 
     GtkWidget *hero = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 18);
-    gtk_widget_add_css_class(hero, "big-hero");
+    gtk_widget_add_css_class(hero, "immersive-hero");
 
     GtkWidget *cover = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
-    state->big_cover = cover;
-    gtk_widget_add_css_class(cover, "big-art");
+    state->immersive_cover = cover;
+    gtk_widget_add_css_class(cover, "immersive-art");
     gtk_widget_set_size_request(cover, 170, 170);
     gtk_widget_set_valign(cover, GTK_ALIGN_START);
     gtk_widget_set_overflow(cover, GTK_OVERFLOW_HIDDEN);
@@ -1438,42 +1513,42 @@ static GtkWidget* big_view_create(AppState *state) {
     gtk_widget_set_hexpand(info, TRUE);
 
     GtkWidget *source = gtk_label_new("No Source");
-    state->big_source = source;
-    gtk_widget_add_css_class(source, "big-source");
+    state->immersive_source = source;
+    gtk_widget_add_css_class(source, "immersive-source");
     gtk_label_set_xalign(GTK_LABEL(source), 0.0);
 
     GtkWidget *title = gtk_label_new("No Track Playing");
-    state->big_title = title;
-    gtk_widget_add_css_class(title, "big-title");
+    state->immersive_title = title;
+    gtk_widget_add_css_class(title, "immersive-title");
     gtk_label_set_xalign(GTK_LABEL(title), 0.0);
     gtk_label_set_single_line_mode(GTK_LABEL(title), TRUE);
 
     GtkWidget *marquee = marquee_wrap(title, 430, 46);
-    state->big_marquee = marquee;
-    gtk_widget_add_css_class(marquee, "big-marquee");
+    state->immersive_marquee = marquee;
+    gtk_widget_add_css_class(marquee, "immersive-marquee");
 
     GtkWidget *artist = gtk_label_new("Unknown Artist");
-    state->big_artist = artist;
-    gtk_widget_add_css_class(artist, "big-artist");
+    state->immersive_artist = artist;
+    gtk_widget_add_css_class(artist, "immersive-artist");
     gtk_label_set_xalign(GTK_LABEL(artist), 0.0);
     gtk_label_set_ellipsize(GTK_LABEL(artist), PANGO_ELLIPSIZE_END);
 
     GtkWidget *progress = gtk_progress_bar_new();
-    state->big_progress = progress;
-    gtk_widget_add_css_class(progress, "big-progress");
+    state->immersive_progress = progress;
+    gtk_widget_add_css_class(progress, "immersive-progress");
     gtk_progress_bar_set_show_text(GTK_PROGRESS_BAR(progress), FALSE);
 
     GtkWidget *time = gtk_label_new("--:--");
-    state->big_time = time;
-    gtk_widget_add_css_class(time, "big-time");
+    state->immersive_time = time;
+    gtk_widget_add_css_class(time, "immersive-time");
     gtk_label_set_xalign(GTK_LABEL(time), 0.0);
 
     GtkWidget *viz_wrap = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
-    gtk_widget_add_css_class(viz_wrap, "big-visualizer-wrap");
+    gtk_widget_add_css_class(viz_wrap, "immersive-visualizer-wrap");
     gtk_widget_set_halign(viz_wrap, GTK_ALIGN_START);
-    gtk_widget_add_css_class(state->big_visualizer->container, "big-visualizer");
-    gtk_widget_set_can_target(state->big_visualizer->container, FALSE);
-    gtk_box_append(GTK_BOX(viz_wrap), state->big_visualizer->container);
+    gtk_widget_add_css_class(state->immersive_visualizer->container, "immersive-visualizer");
+    gtk_widget_set_can_target(state->immersive_visualizer->container, FALSE);
+    gtk_box_append(GTK_BOX(viz_wrap), state->immersive_visualizer->container);
 
     gtk_box_append(GTK_BOX(info), source);
     gtk_box_append(GTK_BOX(info), marquee);
@@ -1486,15 +1561,15 @@ static GtkWidget* big_view_create(AppState *state) {
     gtk_box_append(GTK_BOX(hero), info);
 
     GtkWidget *search = gtk_search_entry_new();
-    state->big_search = search;
-    gtk_widget_add_css_class(search, "big-search");
+    state->immersive_search = search;
+    gtk_widget_add_css_class(search, "immersive-search");
     gtk_search_entry_set_placeholder_text(GTK_SEARCH_ENTRY(search), "Search music, artist...");
     gtk_widget_set_hexpand(search, TRUE);
-    g_signal_connect(search, "search-changed", G_CALLBACK(on_big_search_changed), state);
+    g_signal_connect(search, "search-changed", G_CALLBACK(on_immersive_search_changed), state);
 
     GtkWidget *list_scroll = gtk_scrolled_window_new();
-    state->big_list_scroll = list_scroll;
-    gtk_widget_add_css_class(list_scroll, "big-list-scroll");
+    state->immersive_list_scroll = list_scroll;
+    gtk_widget_add_css_class(list_scroll, "immersive-list-scroll");
     gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(list_scroll), GTK_POLICY_NEVER, GTK_POLICY_AUTOMATIC);
     gtk_scrolled_window_set_min_content_height(GTK_SCROLLED_WINDOW(list_scroll), 190);
     gtk_widget_set_size_request(list_scroll, 650, 200);
@@ -1502,8 +1577,8 @@ static GtkWidget* big_view_create(AppState *state) {
     gtk_widget_set_vexpand(list_scroll, TRUE);
 
     GtkWidget *list = gtk_box_new(GTK_ORIENTATION_VERTICAL, 4);
-    state->big_list = list;
-    gtk_widget_add_css_class(list, "big-list");
+    state->immersive_list = list;
+    gtk_widget_add_css_class(list, "immersive-list");
     gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(list_scroll), list);
 
     gtk_box_append(GTK_BOX(panel), hero);
@@ -1511,11 +1586,13 @@ static GtkWidget* big_view_create(AppState *state) {
     gtk_box_append(GTK_BOX(panel), list_scroll);
 
     GtkWidget *revealer = gtk_revealer_new();
-    state->big_revealer = revealer;
+    state->immersive_revealer = revealer;
     gtk_revealer_set_transition_type(GTK_REVEALER(revealer), layout_get_transition_type(state->layout));
     gtk_revealer_set_transition_duration(GTK_REVEALER(revealer), 360);
     gtk_revealer_set_child(GTK_REVEALER(revealer), panel);
     gtk_revealer_set_reveal_child(GTK_REVEALER(revealer), FALSE);
+    g_signal_connect(revealer, "notify::child-revealed",
+                     G_CALLBACK(on_revealer_transition_done), state);
     return revealer;
 }
 
@@ -1662,7 +1739,7 @@ static void on_position_received(GObject *source_object, GAsyncResult *res, gpoi
     }
 
     char time_str[32];
-    char big_time_str[64];
+    char immersive_time_str[64];
     double fraction = 0.0;
     gint64 pos_seconds = position / 1000000;
 
@@ -1673,7 +1750,7 @@ static void on_position_received(GObject *source_object, GAsyncResult *res, gpoi
         int mins = rem_seconds / 60;
         int secs = rem_seconds % 60;
         snprintf(time_str, sizeof(time_str), "-%d:%02d", mins, secs);
-        snprintf(big_time_str, sizeof(big_time_str), "%ld:%02ld / %ld:%02ld",
+        snprintf(immersive_time_str, sizeof(immersive_time_str), "%ld:%02ld / %ld:%02ld",
                  (long)(pos_seconds / 60), (long)(pos_seconds % 60),
                  (long)(len_seconds / 60), (long)(len_seconds % 60));
         fraction = (double)position / (double)length;
@@ -1681,7 +1758,7 @@ static void on_position_received(GObject *source_object, GAsyncResult *res, gpoi
         int mins = pos_seconds / 60;
         int secs = pos_seconds % 60;
         snprintf(time_str, sizeof(time_str), "%d:%02d", mins, secs);
-        snprintf(big_time_str, sizeof(big_time_str), "%d:%02d", mins, secs);
+        snprintf(immersive_time_str, sizeof(immersive_time_str), "%d:%02d", mins, secs);
         fraction = 0.0;
     }
 
@@ -1693,11 +1770,11 @@ static void on_position_received(GObject *source_object, GAsyncResult *res, gpoi
     gtk_range_set_value(GTK_RANGE(state->progress_bar), fraction);
     g_signal_handlers_unblock_by_func(state->progress_bar, on_change_value, state);
 
-    if (state->big_progress) {
-        gtk_progress_bar_set_fraction(GTK_PROGRESS_BAR(state->big_progress), fraction);
+    if (state->immersive_progress) {
+        gtk_progress_bar_set_fraction(GTK_PROGRESS_BAR(state->immersive_progress), fraction);
     }
-    if (state->big_time) {
-        gtk_label_set_text(GTK_LABEL(state->big_time), big_time_str);
+    if (state->immersive_time) {
+        gtk_label_set_text(GTK_LABEL(state->immersive_time), immersive_time_str);
     }
     
             if (state->vertical_display) {
@@ -1862,10 +1939,10 @@ static void update_metadata(AppState *state) {
     }
     
 
-    big_view_update_metadata(state, title, artist, art_url,
+    immersive_view_update_metadata(state, title, artist, art_url,
                              gtk_label_get_text(GTK_LABEL(state->source_label)));
-    if (track_changed && state->is_big_view) {
-        big_view_refresh_queue(state);
+    if (track_changed && state->is_immersive_view) {
+        immersive_view_refresh_queue(state);
     }
 
     g_free(title);
@@ -1941,8 +2018,8 @@ static void on_player_name_changed(GDBusConnection *connection,
             gtk_label_set_text(GTK_LABEL(state->artist_label), "Waiting for music...");
             gtk_label_set_text(GTK_LABEL(state->source_label), "");
             clear_album_art_container(state->album_cover);
-            big_view_update_metadata(state, NULL, NULL, NULL, "");
-            big_view_refresh_queue(state);
+            immersive_view_update_metadata(state, NULL, NULL, NULL, "");
+            immersive_view_refresh_queue(state);
             
             // Try to reconnect after 2 seconds
             if (state->reconnect_timer > 0) {
@@ -1978,7 +2055,7 @@ static void connect_to_player(AppState *state, const gchar *bus_name) {
     g_signal_connect(state->mpris_proxy, "g-properties-changed",
                      G_CALLBACK(on_properties_changed), state);
     update_metadata(state);
-    if (state->is_big_view) big_view_refresh_queue(state);
+    if (state->is_immersive_view) immersive_view_refresh_queue(state);
     
     if (state->volume) {
         state->volume->mpris_proxy = state->mpris_proxy;
@@ -2111,11 +2188,51 @@ static void on_prev_clicked(GtkButton *button, gpointer user_data) {
                       G_DBUS_CALL_FLAGS_NONE, -1, NULL, NULL, NULL);
 }
 
+static void set_expanded_state(AppState *state, gboolean expanded) {
+    if (!state || state->is_expanded == expanded) return;
+    state->is_expanded = expanded;
+
+    if (!expanded && state->volume && state->volume->is_showing) {
+        volume_hide(state->volume);
+    }
+
+    const gchar *icon_name = layout_get_expand_icon(state->layout, state->is_expanded);
+    gchar *icon_path = get_icon_path(icon_name);
+    gtk_image_set_from_file(GTK_IMAGE(state->expand_icon), icon_path);
+    free_path(icon_path);
+    if (state->ghost_overlay) sync_ghost_button_icons(state);
+
+    if (expanded) set_capture_mode(state, TRUE);
+    gtk_revealer_set_reveal_child(GTK_REVEALER(state->revealer), expanded);
+    if (expanded) {
+        marquee_reset(state->title_marquee);
+        if (state->title_marquee) marquee_start(state->title_marquee);
+        if (state->idle_timer > 0) {
+            g_source_remove(state->idle_timer);
+            state->idle_timer = 0;
+        }
+    } else {
+        if (state->title_marquee) marquee_stop(state->title_marquee);
+        if (state->is_visible && !state->is_immersive_view && !state->layout->is_vertical && state->visualizer &&
+            state->layout->visualizer_enabled && state->layout->visualizer_idle_timeout > 0) {
+            state->idle_timer = g_timeout_add_seconds(state->layout->visualizer_idle_timeout,
+                                                       enter_idle_mode, state);
+        }
+    }
+}
+
+static void on_backdrop_pressed(GtkGestureClick *gesture, int n_press, double x, double y, gpointer user_data) {
+    (void)gesture; (void)n_press; (void)x; (void)y;
+    AppState *state = (AppState *)user_data;
+    if (state->is_immersive_view) immersive_view_set_open(state, FALSE);
+    if (state->is_expanded) set_expanded_state(state, FALSE);
+}
+
 static void on_expand_clicked(GtkButton *button, gpointer user_data) {
     AppState *state = (AppState *)user_data;
 
-    if (state->is_big_view) {
-        big_view_set_open(state, FALSE);
+    if (state->is_immersive_view) {
+        immersive_view_set_open(state, FALSE);
         return;
     }
     
@@ -2132,39 +2249,7 @@ static void on_expand_clicked(GtkButton *button, gpointer user_data) {
         return;
     }
     
-    state->is_expanded = !state->is_expanded;
-    
-    if (!state->is_expanded && state->volume && state->volume->is_showing) {
-        volume_hide(state->volume);
-    }
-    
-    const gchar *icon_name = layout_get_expand_icon(state->layout, state->is_expanded);
-    gchar *icon_path = get_icon_path(icon_name);
-    gtk_image_set_from_file(GTK_IMAGE(state->expand_icon), icon_path);
-    free_path(icon_path);
-    gtk_revealer_set_reveal_child(GTK_REVEALER(state->revealer), state->is_expanded);
-    if (state->is_expanded) {
-        marquee_reset(state->title_marquee);
-        if (state->title_marquee) marquee_start(state->title_marquee);
-    } else if (state->title_marquee) {
-        marquee_stop(state->title_marquee);
-    }
-    
-    // MANAGE IDLE TIMER:
-    if (state->is_expanded) {
-        // Cancel idle timer when expanded
-        if (state->idle_timer > 0) {
-            g_source_remove(state->idle_timer);
-            state->idle_timer = 0;
-        }
-    } else {
-        // Restart idle timer when collapsed (direct, not via reset_idle_timer)
-        if (state->is_visible && !state->layout->is_vertical && state->visualizer &&
-            state->layout->visualizer_enabled && state->layout->visualizer_idle_timeout > 0) {
-            state->idle_timer = g_timeout_add_seconds(state->layout->visualizer_idle_timeout, 
-                                                       enter_idle_mode, state);
-        }
-    }
+    set_expanded_state(state, !state->is_expanded);
 }
 
 static void on_album_double_click(GtkGestureClick *gesture,
@@ -2254,6 +2339,7 @@ static void activate(GtkApplication *app, gpointer user_data) {
     GtkWidget *window = gtk_application_window_new(app);
     state->window = window;
     gtk_window_set_title(GTK_WINDOW(window), "HyprWave");
+    gtk_window_set_decorated(GTK_WINDOW(window), FALSE);
     
     // Set window size IMMEDIATELY to match control_bar
     if (state->layout->is_vertical) {
@@ -2323,28 +2409,28 @@ static void activate(GtkApplication *app, gpointer user_data) {
     state->time_remaining = time_remaining;
     gtk_widget_add_css_class(time_remaining, "time-remaining");
 
-    GtkWidget *big_view_btn = gtk_button_new();
-    state->big_view_btn = big_view_btn;
-    gtk_widget_set_size_request(big_view_btn, 26, 26);
-    gtk_widget_set_valign(big_view_btn, GTK_ALIGN_CENTER);
-    gtk_widget_set_tooltip_text(big_view_btn, "Open immersive view");
-    gtk_widget_add_css_class(big_view_btn, "big-view-button");
-    gchar *big_icon_path = get_icon_path("immersive-view.svg");
-    GtkWidget *big_icon = gtk_image_new_from_file(big_icon_path);
-    free_path(big_icon_path);
-    gtk_image_set_pixel_size(GTK_IMAGE(big_icon), 14);
-    gtk_button_set_child(GTK_BUTTON(big_view_btn), big_icon);
-    g_signal_connect(big_view_btn, "clicked", G_CALLBACK(on_big_view_clicked), state);
+    GtkWidget *immersive_view_btn = gtk_button_new();
+    state->immersive_view_btn = immersive_view_btn;
+    gtk_widget_set_size_request(immersive_view_btn, 26, 26);
+    gtk_widget_set_valign(immersive_view_btn, GTK_ALIGN_CENTER);
+    gtk_widget_set_tooltip_text(immersive_view_btn, "Open immersive view");
+    gtk_widget_add_css_class(immersive_view_btn, "immersive-view-button");
+    gchar *immersive_icon_path = get_icon_path("immersive-view.svg");
+    GtkWidget *immersive_icon = gtk_image_new_from_file(immersive_icon_path);
+    free_path(immersive_icon_path);
+    gtk_image_set_pixel_size(GTK_IMAGE(immersive_icon), 14);
+    gtk_button_set_child(GTK_BUTTON(immersive_view_btn), immersive_icon);
+    g_signal_connect(immersive_view_btn, "clicked", G_CALLBACK(on_immersive_view_clicked), state);
 
     ExpandedWidgets expanded_widgets = {
         .album_cover = album_cover, .source_label = source_label,
         .track_title = title_marquee, .artist_label = artist_label,
         .progress_bar = progress_bar, .time_remaining = time_remaining,
-        .big_view_btn = big_view_btn
+        .immersive_view_btn = immersive_view_btn
     };
     GtkWidget *expanded_section = layout_create_expanded_section(state->layout, &expanded_widgets);
 
-    GtkWidget *big_revealer = big_view_create(state);
+    GtkWidget *immersive_revealer = immersive_view_create(state);
 
     // Initialize volume
     state->volume = volume_init(NULL, state->layout->is_vertical);
@@ -2605,7 +2691,7 @@ if (state->layout->is_vertical) {
     
     // Create main container
     GtkWidget *main_container = layout_create_main_container(state->layout, 
-        final_control_widget, revealer, big_revealer);
+        final_control_widget, revealer, immersive_revealer);
 
     GtkEventController *key_controller = gtk_event_controller_key_new();
     gtk_event_controller_set_propagation_phase(key_controller, GTK_PHASE_CAPTURE);
@@ -2635,7 +2721,37 @@ if (state->layout->is_vertical) {
     g_signal_connect(window_revealer, "notify::child-revealed", 
                      G_CALLBACK(on_window_hide_complete), state);
 
-    gtk_window_set_child(GTK_WINDOW(window), window_revealer);
+    if (state->layout->edge == EDGE_RIGHT) {
+        gtk_widget_set_halign(window_revealer, GTK_ALIGN_END);
+        gtk_widget_set_valign(window_revealer, GTK_ALIGN_CENTER);
+    } else if (state->layout->edge == EDGE_LEFT) {
+        gtk_widget_set_halign(window_revealer, GTK_ALIGN_START);
+        gtk_widget_set_valign(window_revealer, GTK_ALIGN_CENTER);
+    } else if (state->layout->edge == EDGE_TOP) {
+        gtk_widget_set_halign(window_revealer, GTK_ALIGN_CENTER);
+        gtk_widget_set_valign(window_revealer, GTK_ALIGN_START);
+    } else {
+        gtk_widget_set_halign(window_revealer, GTK_ALIGN_CENTER);
+        gtk_widget_set_valign(window_revealer, GTK_ALIGN_END);
+    }
+
+    GtkWidget *window_overlay = gtk_overlay_new();
+    state->window_overlay = window_overlay;
+    GtkWidget *view_backdrop = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
+    state->view_backdrop = view_backdrop;
+    gtk_widget_add_css_class(view_backdrop, "view-backdrop");
+    gtk_widget_set_hexpand(view_backdrop, TRUE);
+    gtk_widget_set_vexpand(view_backdrop, TRUE);
+    gtk_widget_set_can_target(view_backdrop, FALSE);
+    GtkGesture *backdrop_click = gtk_gesture_click_new();
+    gtk_gesture_single_set_button(GTK_GESTURE_SINGLE(backdrop_click), GDK_BUTTON_PRIMARY);
+    g_signal_connect(backdrop_click, "pressed", G_CALLBACK(on_backdrop_pressed), state);
+    gtk_widget_add_controller(view_backdrop, GTK_EVENT_CONTROLLER(backdrop_click));
+    gtk_overlay_set_child(GTK_OVERLAY(window_overlay), view_backdrop);
+    gtk_overlay_add_overlay(GTK_OVERLAY(window_overlay), window_revealer);
+    gtk_overlay_set_measure_overlay(GTK_OVERLAY(window_overlay), window_revealer, TRUE);
+
+    gtk_window_set_child(GTK_WINDOW(window), window_overlay);
 
     // ========================================
     // PRE-WARM REVEALERS (for smooth animations)
@@ -2780,28 +2896,28 @@ static void on_shutdown(GtkApplication *app, gpointer user_data) {
         g_source_remove(state->reconnect_timer);
         state->reconnect_timer = 0;
     }
-    if (state->big_fade_timer > 0) {
-        g_source_remove(state->big_fade_timer);
-        state->big_fade_timer = 0;
+    if (state->immersive_fade_timer > 0) {
+        g_source_remove(state->immersive_fade_timer);
+        state->immersive_fade_timer = 0;
     }
     marquee_stop(state->title_marquee);
-    marquee_stop(state->big_marquee);
+    marquee_stop(state->immersive_marquee);
     
     // Cleanup subsystems
     if (state->visualizer) {
         visualizer_cleanup(state->visualizer);
         state->visualizer = NULL;
     }
-    if (state->big_visualizer) {
-        visualizer_cleanup(state->big_visualizer);
-        state->big_visualizer = NULL;
+    if (state->immersive_visualizer) {
+        visualizer_cleanup(state->immersive_visualizer);
+        state->immersive_visualizer = NULL;
     }
     if (state->queue_tracks) {
         g_ptr_array_free(state->queue_tracks, TRUE);
         state->queue_tracks = NULL;
     }
-    g_free(state->big_art_url);
-    state->big_art_url = NULL;
+    g_free(state->immersive_art_url);
+    state->immersive_art_url = NULL;
     if (state->vertical_display) {
         vertical_display_cleanup(state->vertical_display);
         state->vertical_display = NULL;

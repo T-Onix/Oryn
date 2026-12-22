@@ -36,7 +36,7 @@ typedef struct {
     GtkWidget *artist_label;
     GtkWidget *progress_bar;
     GtkWidget *time_remaining;
-    GtkWidget *big_view_btn;
+    GtkWidget *immersive_view_btn;
 } ExpandedWidgets;
 
 // Config management
@@ -58,7 +58,7 @@ GtkWidget* layout_create_expanded_section(LayoutConfig *config, ExpandedWidgets 
 GtkWidget* layout_create_main_container(LayoutConfig *config,
                                          GtkWidget *control_bar,
                                          GtkWidget *revealer,
-                                         GtkWidget *big_revealer);
+                                         GtkWidget *immersive_revealer);
 
 // Helper functions
 const gchar* layout_get_expand_icon(LayoutConfig *config, gboolean is_expanded);
