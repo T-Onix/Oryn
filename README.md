@@ -25,9 +25,12 @@ Vertical dot-matrix display:
 ## Features
 
 - 17 built-in themes, including Catppuccin Mocha, Rosé Pine, and Tokyo Night
+- Live theme switching from the settings panel or `oryn-toggle`
 - Dock placement on the top, bottom, left, or right edge
 - Dynamic position switching without restarting by hand
 - MPRIS playback controls, album art, live progress, and track info
+- Local music fallback that plays audio files from a directory with `mpg123` when no MPRIS player is active
+- Built-in settings panel with live theme previews and persistent settings
 - Expandable panel with a scrolling track title
 - Immersive view with artwork, visualizer, searchable queue, and MPD track switching
 - Click outside or press `Esc` to leave immersive view
@@ -178,6 +181,10 @@ oryn-toggle set-theme tokyo-night
 
 Fully supported: Spotify desktop, VLC, and other MPRIS2 players such as Rhythmbox, Audacious, and MPD with mpDris2.
 
+Local fallback: if no MPRIS player is active, Oryn plays audio files from `music_dir` recursively using `command` (default `mpg123`). Leave `music_dir` empty to disable it.
+
+Expanded view has a gear button that opens the settings panel. Choose a theme with live preview and edit the other Oryn settings from one place; changes save to `~/.config/oryn/config.conf` automatically. Edge and layer changes apply after restarting Oryn.
+
 Limited support: web browsers, which usually expose basic playback controls and less metadata.
 
 ## Configuration
@@ -206,9 +213,17 @@ exclusive_zone = 0
 # Options: on, off
 auto_hide = on
 
+# Optional theme name from themes/ (also written by the settings panel)
+# theme = mystic-portal
+
 [MusicPlayer]
 # Comma-separated player preference, first match wins
 preference = spotify,vlc,firefox,brave
+
+[LocalMusic]
+# Fallback player used when no MPRIS player is active
+command = mpg123
+music_dir = ~/Music
 
 [Keybinds]
 toggle_visibility = Super+Shift+M
@@ -231,7 +246,7 @@ idle_timeout = 5
 
 The `layer` and `exclusive_zone` options use the `wlr-layer-shell` protocol, so they work on any compatible Wayland compositor, not just Hyprland.
 
-Position and theme changes can be made on the fly with `oryn-toggle`, so you do not need to edit the config for those.
+Themes and most settings can be changed from the settings panel right away; edge and layer changes take effect after restarting Oryn. `oryn-toggle` can also switch themes and positions for you.
 
 ## Customization
 
@@ -428,3 +443,5 @@ GNU General Public License v3.0. See [LICENSE](LICENSE).
 - Uses [gtk4-layer-shell](https://github.com/wmww/gtk-layer-shell)
 - Audio through [PulseAudio](https://www.freedesktop.org/wiki/Software/PulseAudio/)
 - Inspired by [waybar](https://github.com/Alexays/Waybar)
+- Thanks to [HyprWave](https://github.com/shantanubaddar/hyprwave)
+- The original Oryn is at [T-Onix/Oryn](https://github.com/T-Onix/Oryn)

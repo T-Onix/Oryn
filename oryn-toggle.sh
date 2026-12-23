@@ -26,6 +26,15 @@ update_config() {
     sed -i "s/^$key = .*/$key = $value/" "$CONFIG_FILE"
 }
 
+set_theme_config() {
+    local theme="$1"
+    if grep -Eq '^[[:space:]]*theme[[:space:]]*=' "$CONFIG_FILE"; then
+        sed -i "s/^[[:space:]]*theme[[:space:]]*=.*/theme = $theme/" "$CONFIG_FILE"
+    else
+        awk -v t="$theme" 'BEGIN{done=0} /^\[General\][[:space:]]*$/ && !done {print; print "theme = " t; done=1; next} {print}' "$CONFIG_FILE" > "$CONFIG_FILE.tmp" && mv "$CONFIG_FILE.tmp" "$CONFIG_FILE"
+    fi
+}
+
 # Function to get oryn PID (not this script)
 get_oryn_pid() {
     pgrep -x oryn-bin 2>/dev/null | head -n 1 || pgrep -x oryn 2>/dev/null | head -n 1
@@ -114,8 +123,9 @@ if [ "$ACTION" = "set-theme" ]; then
         # 2. Wait for slide-out animation
         sleep 0.4
         
-        # 3. Concatenate theme + layout into user's style.css
+        # 3. Concatenate theme + layout into user's style.css and persist choice
         cat "$THEME_FILE" "$LAYOUT_FILE" > "$STYLE_FILE"
+        set_theme_config "$ARG"
         
         # 4. Kill current instance
         kill -TERM "$ORYN_PID" 2>/dev/null
@@ -154,6 +164,7 @@ if [ "$ACTION" = "set-theme" ]; then
     else
         # Just update theme if not running
         cat "$THEME_FILE" "$LAYOUT_FILE" > "$STYLE_FILE"
+        set_theme_config "$ARG"
         echo "✅ Theme updated. Start oryn to see changes."
     fi
     

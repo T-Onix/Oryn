@@ -6,6 +6,7 @@
 #include <signal.h>
 #include <unistd.h>
 #include <fcntl.h>
+#include <sys/prctl.h>
 #include <glib-unix.h>
 #include "layout.h"
 #include "paths.h"
@@ -107,6 +108,27 @@ typedef struct {
     gchar *immersive_art_url;
     gdouble immersive_opacity;
     guint immersive_fade_timer;
+
+    // Local music playback (fallback when no MPRIS player is available)
+    gboolean local_active;
+    GPtrArray *local_files;
+    gint local_index;
+    GSubprocess *local_proc;
+    GDataInputStream *local_reader;
+    GOutputStream *local_in;
+    GCancellable *local_cancellable;
+    gdouble local_position;
+    gdouble local_length;
+    gint local_frame_count;
+
+    // Settings panel
+    gboolean is_settings_open;
+    GtkWidget *settings_revealer;
+    GtkWidget *settings_panel;
+    GtkWidget *settings_theme_flow;
+    GtkWidget *settings_status_label;
+    gdouble settings_opacity;
+    guint settings_fade_timer;
 } AppState;
 
 typedef struct {
@@ -137,6 +159,7 @@ static void exit_vertical_idle_mode(AppState *state);
 static void find_active_player(AppState *state);
 static void on_shutdown(GtkApplication *app, gpointer user_data);
 static void immersive_view_set_open(AppState *state, gboolean open);
+static void settings_view_set_open(AppState *state, gboolean open);
 static void immersive_view_refresh_queue(AppState *state);
 static void immersive_view_update_metadata(AppState *state, const gchar *title, const gchar *artist, const gchar *art_url, const gchar *source);
 static void marquee_start(GtkWidget *widget);
@@ -146,6 +169,16 @@ static void set_capture_mode(AppState *state, gboolean enabled);
 static void set_expanded_state(AppState *state, gboolean expanded);
 static void sync_ghost_button_icons(AppState *state);
 static void reset_auto_hide_timer(AppState *state);
+static void set_playing_ui(AppState *state, gboolean playing);
+static void on_change_value(GtkRange *range, GtkScrollType scroll, gdouble value, gpointer user_data);
+static void local_player_start(AppState *state);
+static void local_player_deactivate(AppState *state);
+static void local_player_play_index(AppState *state, gint index);
+static void local_player_toggle(AppState *state);
+static void local_player_next(AppState *state);
+static void local_player_prev(AppState *state);
+static void local_player_fill_queue(AppState *state);
+static void local_player_update_position_ui(AppState *state);
 
 // Helper to re-enable CSS transitions after animation
 static gboolean re_enable_transitions(gpointer user_data) {
@@ -502,7 +535,7 @@ static gboolean auto_hide_timeout_cb(gpointer user_data) {
     AppState *state = (AppState *)user_data;
     state->auto_hide_timer = 0;
     if (!state->layout->auto_hide || !state->is_visible || state->auto_hidden ||
-        state->is_expanded || state->is_immersive_view || state->capture_active) {
+        state->is_expanded || state->is_immersive_view || state->is_settings_open || state->capture_active) {
         return G_SOURCE_REMOVE;
     }
 
@@ -526,7 +559,7 @@ static void reset_auto_hide_timer(AppState *state) {
         state->auto_hide_timer = 0;
     }
     if (!state->layout || !state->layout->auto_hide || !state->is_visible || state->auto_hidden ||
-        state->is_expanded || state->is_immersive_view || state->capture_active) {
+        state->is_expanded || state->is_immersive_view || state->is_settings_open || state->capture_active) {
         return;
     }
     state->auto_hide_timer = g_timeout_add_seconds(AUTO_HIDE_DELAY_SECONDS,
@@ -597,7 +630,8 @@ static void on_revealer_transition_done(GObject *revealer_obj, GParamSpec *pspec
             gtk_widget_queue_resize(state->window);
             return;
         }
-        if (!state->is_expanded) set_capture_mode(state, FALSE);
+        if (!state->is_expanded && !state->is_immersive_view && !state->is_settings_open)
+            set_capture_mode(state, FALSE);
         // SMOOTH CONTRACT ANIMATION: Set proper control bar size after transition
         if (state->layout->is_vertical) {
             gtk_window_set_default_size(GTK_WINDOW(state->window), -1, 60);
@@ -640,6 +674,7 @@ static gboolean handle_sigusr1(gpointer user_data) {
         if (global_state->is_immersive_view) {
             immersive_view_set_open(global_state, FALSE);
         }
+        if (global_state->is_settings_open) settings_view_set_open(global_state, FALSE);
         if (global_state->is_idle_mode) {
             if (global_state->visualizer) {
                 visualizer_hide(global_state->visualizer);
@@ -676,7 +711,7 @@ static gboolean handle_sigusr1(gpointer user_data) {
         }
         
         // Restart idle timer based on layout
-        if (!global_state->is_expanded && !global_state->is_idle_mode) {
+        if (!global_state->is_expanded && !global_state->is_settings_open && !global_state->is_idle_mode) {
             if (global_state->layout->is_vertical && global_state->vertical_display &&
                 global_state->layout->vertical_display_enabled &&
                 global_state->layout->vertical_display_scroll_interval > 0) {
@@ -703,6 +738,10 @@ static gboolean handle_sigusr2(gpointer user_data) {
     if (global_state->auto_hidden) auto_hide_reveal_dock(global_state);
     if (global_state->is_immersive_view) {
         immersive_view_set_open(global_state, FALSE);
+        return G_SOURCE_CONTINUE;
+    }
+    if (global_state->is_settings_open) {
+        settings_view_set_open(global_state, FALSE);
         return G_SOURCE_CONTINUE;
     }
     
@@ -1168,6 +1207,8 @@ static void reset_idle_timer(AppState *state) {
         state->idle_timer = 0;
     }
     
+    if (state->is_settings_open) return;
+
     // Exit idle mode if currently in it (restore buttons)
     if (state->is_idle_mode) {
         if (state->layout->is_vertical && state->vertical_display) {
@@ -1438,6 +1479,10 @@ static gboolean immersive_queue_refresh_timeout(gpointer user_data) {
 static void on_immersive_track_clicked(GtkButton *button, gpointer user_data) {
     AppState *state = (AppState *)user_data;
     gint pos = GPOINTER_TO_INT(g_object_get_data(G_OBJECT(button), "mpd-pos"));
+    if (state->local_active) {
+        local_player_play_index(state, pos);
+        return;
+    }
     if (mpd_play_pos(pos)) {
         state->queue_current_pos = pos;
         immersive_view_refresh_queue(state);
@@ -1515,7 +1560,9 @@ static void immersive_view_refresh_queue(AppState *state) {
     }
     g_ptr_array_set_size(state->queue_tracks, 0);
     state->queue_current_pos = -1;
-    if (state->current_player && strstr(state->current_player, "mpd")) {
+    if (state->local_active) {
+        local_player_fill_queue(state);
+    } else if (state->current_player && strstr(state->current_player, "mpd")) {
         queue_fetch_mpd(state->queue_tracks, &state->queue_current_pos);
     }
     immersive_view_rebuild_list(state);
@@ -1550,12 +1597,14 @@ static void immersive_view_set_open(AppState *state, gboolean open) {
     state->is_immersive_view = open;
 
     if (open) {
+        if (state->is_settings_open) settings_view_set_open(state, FALSE);
         if (state->is_idle_mode) exit_idle_mode(state);
         if (state->idle_timer > 0) {
             g_source_remove(state->idle_timer);
             state->idle_timer = 0;
         }
         set_capture_mode(state, TRUE);
+        if (state->view_backdrop) gtk_widget_add_css_class(state->view_backdrop, "settings");
         set_expanded_state(state, FALSE);
         if (state->revealer) gtk_revealer_set_reveal_child(GTK_REVEALER(state->revealer), FALSE);
         state->immersive_opacity = 0.0;
@@ -1622,6 +1671,10 @@ static gboolean on_window_key_pressed(GtkEventControllerKey *controller, guint k
     AppState *state = (AppState *)user_data;
     if (keyval == GDK_KEY_Escape) {
         gboolean handled = FALSE;
+        if (state->is_settings_open) {
+            settings_view_set_open(state, FALSE);
+            return TRUE;
+        }
         if (state->is_immersive_view) {
             immersive_view_set_open(state, FALSE);
             handled = TRUE;
@@ -1739,6 +1792,508 @@ static GtkWidget* immersive_view_create(AppState *state) {
     return revealer;
 }
 
+// =============================================================================
+// LOCAL MUSIC PLAYER
+// =============================================================================
+
+static gchar* id3_decode_text(const guchar *data, gsize len, guint8 encoding) {
+    if (!data || len == 0) return NULL;
+    const gchar *from = "UTF-8";
+    if (encoding == 0) from = "ISO-8859-1";
+    else if (encoding == 1) from = "UTF-16";
+    else if (encoding == 2) from = "UTF-16BE";
+
+    gsize input_len = len;
+    if (encoding == 0 || encoding == 3) {
+        while (input_len > 0 && data[input_len - 1] == 0) input_len--;
+    }
+    if (input_len == 0) return NULL;
+
+    GError *error = NULL;
+    gsize written = 0;
+    gchar *text = g_convert((const gchar*)data, input_len, "UTF-8", from,
+                            NULL, &written, &error);
+    if (error) {
+        g_error_free(error);
+        if (encoding == 0 || encoding == 3) return g_strndup((const gchar*)data, input_len);
+        return NULL;
+    }
+
+    gsize out_len = strlen(text);
+    while (out_len > 0 && (text[out_len - 1] == '\0' ||
+                           g_ascii_isspace(text[out_len - 1]))) {
+        text[--out_len] = '\0';
+    }
+    if (out_len == 0) { g_free(text); return NULL; }
+    return text;
+}
+
+static gchar* id3v2_get_text_frame(const gchar *path, const gchar *wanted) {
+    GFile *file = g_file_new_for_path(path);
+    GError *error = NULL;
+    GFileInputStream *in = g_file_read(file, NULL, &error);
+    g_object_unref(file);
+    if (!in) { if (error) g_error_free(error); return NULL; }
+
+    guchar header[10] = {0};
+    gsize bytes_read = 0;
+    gboolean ok = g_input_stream_read_all(G_INPUT_STREAM(in), header, 10, &bytes_read, NULL, NULL) && bytes_read == 10;
+    if (!ok || memcmp(header, "ID3", 3) != 0 || header[3] < 3) {
+        g_object_unref(in);
+        return NULL;
+    }
+
+    gsize tag_size = ((gsize)(header[6] & 0x7f) << 21) |
+                     ((gsize)(header[7] & 0x7f) << 14) |
+                     ((gsize)(header[8] & 0x7f) << 7) |
+                     (gsize)(header[9] & 0x7f);
+    if (tag_size == 0 || tag_size > 4 * 1024 * 1024) {
+        g_object_unref(in);
+        return NULL;
+    }
+
+    guchar *buf = g_malloc(tag_size);
+    gsize got = 0;
+    gboolean read_ok = g_input_stream_read_all(G_INPUT_STREAM(in), buf, tag_size, &got, NULL, NULL);
+    g_object_unref(in);
+    if (!read_ok) { g_free(buf); return NULL; }
+
+    gchar *result = NULL;
+    gsize pos = 0;
+    guint8 version = header[3];
+    while (pos + 10 <= got && buf[pos] != 0) {
+        const guchar *fh = buf + pos;
+        gsize frame_size = 0;
+        if (version >= 4) {
+            frame_size = ((gsize)(fh[4] & 0x7f) << 21) |
+                         ((gsize)(fh[5] & 0x7f) << 14) |
+                         ((gsize)(fh[6] & 0x7f) << 7) |
+                         (gsize)(fh[7] & 0x7f);
+        } else {
+            frame_size = ((gsize)fh[4] << 24) | ((gsize)fh[5] << 16) |
+                         ((gsize)fh[6] << 8) | (gsize)fh[7];
+        }
+        if (frame_size == 0 || pos + 10 + frame_size > got) break;
+        if (memcmp(fh, wanted, 4) == 0) {
+            const guchar *body = fh + 10;
+            result = id3_decode_text(body + 1, frame_size - 1, body[0]);
+            break;
+        }
+        pos += 10 + frame_size;
+    }
+    g_free(buf);
+    return result;
+}
+
+static gchar* id3v1_tag_field(const gchar *field, gsize len) {
+    gsize n = len;
+    while (n > 0 && (field[n - 1] == '\0' || field[n - 1] == ' ')) n--;
+    if (n == 0) return NULL;
+    gchar *raw = g_strndup(field, n);
+    GError *error = NULL;
+    gchar *text = g_convert(raw, n, "UTF-8", "ISO-8859-1", NULL, NULL, &error);
+    g_free(raw);
+    if (error) { g_error_free(error); return NULL; }
+    return text;
+}
+
+static void local_track_metadata(const gchar *path, gchar **out_title, gchar **out_artist) {
+    gchar *title = id3v2_get_text_frame(path, "TIT2");
+    gchar *artist = id3v2_get_text_frame(path, "TPE1");
+
+    if (!title || !artist) {
+        GFile *file = g_file_new_for_path(path);
+        GFileInputStream *in = g_file_read(file, NULL, NULL);
+        g_object_unref(file);
+        if (in) {
+            GSeekable *seekable = G_SEEKABLE(in);
+            if (g_seekable_can_seek(seekable) &&
+                g_seekable_seek(seekable, -128, G_SEEK_END, NULL, NULL)) {
+                guchar tag[128];
+                gsize got = 0;
+                if (g_input_stream_read_all(G_INPUT_STREAM(in), tag, 128, &got, NULL, NULL) &&
+                    got == 128 && memcmp(tag, "TAG", 3) == 0) {
+                    if (!title) title = id3v1_tag_field((const gchar*)tag + 3, 30);
+                    if (!artist) artist = id3v1_tag_field((const gchar*)tag + 33, 30);
+                }
+            }
+            g_object_unref(in);
+        }
+    }
+
+    gchar *base = g_path_get_basename(path);
+    gchar *dot = strrchr(base, '.');
+    if (dot) *dot = '\0';
+
+    if (!title) {
+        gchar *sep = strstr(base, " - ");
+        if (sep) {
+            if (!artist) {
+                gchar *prefix = g_strndup(base, sep - base);
+                artist = prefix;
+            }
+            title = g_strdup(sep + 3);
+        } else {
+            title = g_strdup(base);
+        }
+    }
+    if (!artist) artist = g_strdup("Unknown Artist");
+    g_free(base);
+
+    *out_title = title;
+    *out_artist = artist;
+}
+
+static gboolean is_audio_file(const gchar *name) {
+    const gchar *dot = strrchr(name, '.');
+    if (!dot) return FALSE;
+    static const gchar *exts[] = {
+        "mp3", "flac", "ogg", "oga", "opus", "wav", "m4a", "aac", "wma", "aiff", "ape", NULL
+    };
+    for (int i = 0; exts[i]; i++) {
+        if (g_ascii_strcasecmp(dot + 1, exts[i]) == 0) return TRUE;
+    }
+    return FALSE;
+}
+
+static void scan_music_dir(const gchar *dir, GPtrArray *files) {
+    GDir *d = g_dir_open(dir, 0, NULL);
+    if (!d) return;
+    const gchar *name;
+    while ((name = g_dir_read_name(d)) != NULL) {
+        if (name[0] == '.') continue;
+        gchar *full = g_build_filename(dir, name, NULL);
+        if (g_file_test(full, G_FILE_TEST_IS_SYMLINK)) {
+            g_free(full);
+        } else if (g_file_test(full, G_FILE_TEST_IS_DIR)) {
+            scan_music_dir(full, files);
+            g_free(full);
+        } else if (g_file_test(full, G_FILE_TEST_IS_REGULAR) && is_audio_file(name)) {
+            g_ptr_array_add(files, full);
+        } else {
+            g_free(full);
+        }
+    }
+    g_dir_close(d);
+}
+
+static gint compare_paths(gconstpointer a, gconstpointer b) {
+    const gchar *pa = *(const gchar * const *)a;
+    const gchar *pb = *(const gchar * const *)b;
+    gchar *ba = g_path_get_basename(pa);
+    gchar *bb = g_path_get_basename(pb);
+    gint result = g_ascii_strcasecmp(ba, bb);
+    if (result == 0) result = g_ascii_strcasecmp(pa, pb);
+    g_free(ba);
+    g_free(bb);
+    return result;
+}
+
+static void local_player_send(AppState *state, const gchar *command) {
+    if (!state->local_in) return;
+    GError *error = NULL;
+    gsize written = 0;
+    if (!g_output_stream_write_all(state->local_in, command, strlen(command),
+                                   &written, NULL, &error)) {
+        if (error) {
+            g_printerr("Local player write failed: %s\n", error->message);
+            g_error_free(error);
+        }
+    }
+}
+
+static void local_player_on_line(GObject *source, GAsyncResult *res, gpointer user_data) {
+    AppState *state = (AppState *)user_data;
+    GError *error = NULL;
+    gsize length = 0;
+    gchar *line = g_data_input_stream_read_line_finish_utf8(
+        G_DATA_INPUT_STREAM(source), res, &length, &error);
+
+    if (!line) {
+        if (error) g_error_free(error);
+        return;
+    }
+
+    if (g_str_has_prefix(line, "@F ")) {
+        gint frame = 0, frames_left = 0;
+        gdouble elapsed = 0.0, remaining = 0.0;
+        if (sscanf(line + 3, "%d %d %lf %lf", &frame, &frames_left,
+                   &elapsed, &remaining) == 4) {
+            state->local_position = elapsed;
+            state->local_length = elapsed + remaining;
+            if (frame + frames_left > 0) state->local_frame_count = frame + frames_left;
+        }
+    } else if (g_str_has_prefix(line, "@P ")) {
+        gint status = atoi(line + 3);
+        if (status == 2) {
+            set_playing_ui(state, TRUE);
+        } else if (status == 1) {
+            set_playing_ui(state, FALSE);
+        } else if (status == 3) {
+            if (state->local_files && state->local_files->len > 0) {
+                local_player_next(state);
+            }
+        }
+    }
+
+    g_free(line);
+    if (state->local_reader && state->local_cancellable) {
+        g_data_input_stream_read_line_async(
+            state->local_reader, G_PRIORITY_DEFAULT, state->local_cancellable,
+            local_player_on_line, state);
+    }
+}
+
+static void local_player_child_setup(gpointer user_data) {
+    (void)user_data;
+    prctl(PR_SET_PDEATHSIG, SIGKILL);
+}
+
+static void local_player_ensure_process(AppState *state) {
+    if (state->local_proc || !state->layout->local_music_command) return;
+
+    gchar **argv = NULL;
+    gint argc = 0;
+    GError *error = NULL;
+    if (!g_shell_parse_argv(state->layout->local_music_command, &argc, &argv, &error)) {
+        g_printerr("Invalid local music command: %s\n", error ? error->message : "unknown");
+        if (error) g_error_free(error);
+        return;
+    }
+
+    gboolean has_remote_flag = FALSE;
+    GPtrArray *args = g_ptr_array_new();
+    for (gint i = 0; i < argc; i++) {
+        if (g_strcmp0(argv[i], "-R") == 0) has_remote_flag = TRUE;
+        g_ptr_array_add(args, g_strdup(argv[i]));
+    }
+    if (!has_remote_flag) g_ptr_array_add(args, g_strdup("-R"));
+    g_ptr_array_add(args, NULL);
+    g_strfreev(argv);
+
+    GSubprocessLauncher *launcher = g_subprocess_launcher_new(
+        G_SUBPROCESS_FLAGS_STDIN_PIPE | G_SUBPROCESS_FLAGS_STDOUT_PIPE |
+        G_SUBPROCESS_FLAGS_STDERR_SILENCE);
+    g_subprocess_launcher_set_child_setup(launcher, local_player_child_setup, NULL, NULL);
+    GSubprocess *proc = g_subprocess_launcher_spawnv(
+        launcher, (const gchar * const *)args->pdata, &error);
+    g_object_unref(launcher);
+    g_ptr_array_free(args, TRUE);
+
+    if (!proc) {
+        g_printerr("Failed to start local music player: %s\n",
+                   error ? error->message : "unknown");
+        if (error) g_error_free(error);
+        return;
+    }
+
+    state->local_proc = proc;
+    state->local_in = g_subprocess_get_stdin_pipe(proc);
+    GInputStream *out = g_subprocess_get_stdout_pipe(proc);
+    state->local_reader = g_data_input_stream_new(out);
+    state->local_cancellable = g_cancellable_new();
+    g_data_input_stream_read_line_async(
+        state->local_reader, G_PRIORITY_DEFAULT, state->local_cancellable,
+        local_player_on_line, state);
+    g_print("Started local music player: %s\n", state->layout->local_music_command);
+}
+
+static void local_player_stop_process(AppState *state) {
+    if (state->local_cancellable) {
+        g_cancellable_cancel(state->local_cancellable);
+        g_clear_object(&state->local_cancellable);
+    }
+    if (state->local_reader) {
+        g_clear_object(&state->local_reader);
+    }
+    if (state->local_proc) {
+        if (g_subprocess_get_identifier(state->local_proc)) {
+            g_subprocess_force_exit(state->local_proc);
+        }
+        g_clear_object(&state->local_proc);
+    }
+    state->local_in = NULL;
+}
+
+static void local_player_show_track(AppState *state, gboolean notify) {
+    if (!state->local_active || !state->local_files ||
+        state->local_index < 0 || (guint)state->local_index >= state->local_files->len) {
+        return;
+    }
+    const gchar *path = g_ptr_array_index(state->local_files, state->local_index);
+    gchar *title = NULL, *artist = NULL;
+    local_track_metadata(path, &title, &artist);
+
+    gtk_label_set_text(GTK_LABEL(state->track_title), title);
+    gtk_label_set_text(GTK_LABEL(state->artist_label), artist);
+    gtk_label_set_text(GTK_LABEL(state->source_label), "Local Music");
+    clear_album_art_container(state->album_cover);
+    immersive_view_update_metadata(state, title, artist, NULL, "Local Music");
+    if (state->vertical_display) {
+        vertical_display_update_track(state->vertical_display, title, artist);
+    }
+    if (notify && state->layout->notifications_enabled &&
+        state->layout->now_playing_enabled && state->notification) {
+        if (state->notification->album_cover) {
+            clear_album_art_container(state->notification->album_cover);
+        }
+        notification_show(state->notification, title, artist, NULL, "Now Playing");
+    }
+
+    state->local_position = 0.0;
+    state->local_length = 0.0;
+    state->local_frame_count = 0;
+    local_player_update_position_ui(state);
+    if (state->is_immersive_view) immersive_view_refresh_queue(state);
+
+    g_free(title);
+    g_free(artist);
+}
+
+static void local_player_play_index(AppState *state, gint index) {
+    if (!state->local_active || !state->local_files || state->local_files->len == 0) return;
+    gint count = (gint)state->local_files->len;
+    state->local_index = ((index % count) + count) % count;
+
+    local_player_ensure_process(state);
+    if (!state->local_proc) return;
+
+    local_player_show_track(state, TRUE);
+
+    const gchar *path = g_ptr_array_index(state->local_files, state->local_index);
+    gchar *command = g_strdup_printf("LOAD %s\n", path);
+    local_player_send(state, command);
+    g_free(command);
+}
+
+static void local_player_toggle(AppState *state) {
+    if (!state->local_active) return;
+    if (!state->local_proc) {
+        local_player_play_index(state, state->local_index);
+        return;
+    }
+    local_player_send(state, "PAUSE\n");
+}
+
+static void local_player_next(AppState *state) {
+    if (!state->local_active || !state->local_files || state->local_files->len == 0) return;
+    local_player_play_index(state, state->local_index + 1);
+}
+
+static void local_player_prev(AppState *state) {
+    if (!state->local_active || !state->local_files || state->local_files->len == 0) return;
+    if (state->local_position > 3.0) {
+        local_player_play_index(state, state->local_index);
+    } else {
+        local_player_play_index(state, state->local_index - 1);
+    }
+}
+
+static void local_player_start(AppState *state) {
+    if (state->local_active) return;
+    if (!state->layout->local_music_command || !state->layout->local_music_dir) return;
+    if (!g_file_test(state->layout->local_music_dir, G_FILE_TEST_IS_DIR)) {
+        g_printerr("Local music directory not found: %s\n", state->layout->local_music_dir);
+        return;
+    }
+
+    GPtrArray *files = g_ptr_array_new_with_free_func(g_free);
+    scan_music_dir(state->layout->local_music_dir, files);
+    if (files->len == 0) {
+        g_printerr("No audio files found in: %s\n", state->layout->local_music_dir);
+        g_ptr_array_free(files, TRUE);
+        return;
+    }
+    g_ptr_array_sort(files, compare_paths);
+
+    state->local_files = files;
+    state->local_active = TRUE;
+    state->local_index = 0;
+    state->local_position = 0.0;
+    state->local_length = 0.0;
+    state->local_frame_count = 0;
+    set_playing_ui(state, FALSE);
+    local_player_show_track(state, FALSE);
+    if (state->is_immersive_view) immersive_view_refresh_queue(state);
+    g_print("Local music ready: %u tracks from %s\n",
+            files->len, state->layout->local_music_dir);
+}
+
+static void local_player_deactivate(AppState *state) {
+    if (!state->local_active && !state->local_proc) return;
+    local_player_stop_process(state);
+    if (state->local_files) {
+        g_ptr_array_free(state->local_files, TRUE);
+        state->local_files = NULL;
+    }
+    state->local_active = FALSE;
+    state->local_index = 0;
+    state->local_position = 0.0;
+    state->local_length = 0.0;
+    state->local_frame_count = 0;
+    if (state->queue_tracks) g_ptr_array_set_size(state->queue_tracks, 0);
+}
+
+static void local_player_fill_queue(AppState *state) {
+    state->queue_current_pos = state->local_index;
+    if (!state->local_files) return;
+    for (guint i = 0; i < state->local_files->len; i++) {
+        const gchar *path = g_ptr_array_index(state->local_files, i);
+        QueueTrack *track = g_new0(QueueTrack, 1);
+        track->pos = (gint)i;
+        track->file = g_strdup(path);
+        local_track_metadata(path, &track->title, &track->artist);
+        g_ptr_array_add(state->queue_tracks, track);
+    }
+}
+
+static void local_player_update_position_ui(AppState *state) {
+    gdouble pos = state->local_position;
+    gdouble length = state->local_length;
+    if (pos < 0.0) pos = 0.0;
+
+    char time_str[32];
+    char immersive_time_str[64];
+    double fraction = 0.0;
+    gint64 pos_seconds = (gint64)pos;
+    gint64 len_seconds = (gint64)length;
+
+    if (length > 0.0) {
+        gint64 rem_seconds = len_seconds - pos_seconds;
+        if (rem_seconds < 0) rem_seconds = 0;
+        snprintf(time_str, sizeof(time_str), "-%ld:%02ld",
+                 (long)(rem_seconds / 60), (long)(rem_seconds % 60));
+        snprintf(immersive_time_str, sizeof(immersive_time_str), "%ld:%02ld / %ld:%02ld",
+                 (long)(pos_seconds / 60), (long)(pos_seconds % 60),
+                 (long)(len_seconds / 60), (long)(len_seconds % 60));
+        fraction = pos / length;
+    } else {
+        snprintf(time_str, sizeof(time_str), "%ld:%02ld",
+                 (long)(pos_seconds / 60), (long)(pos_seconds % 60));
+        snprintf(immersive_time_str, sizeof(immersive_time_str), "%ld:%02ld",
+                 (long)(pos_seconds / 60), (long)(pos_seconds % 60));
+    }
+    if (fraction > 1.0) fraction = 1.0;
+
+    if (state->time_remaining) gtk_label_set_text(GTK_LABEL(state->time_remaining), time_str);
+    if (state->progress_bar) {
+        g_signal_handlers_block_by_func(state->progress_bar, on_change_value, state);
+        gtk_range_set_value(GTK_RANGE(state->progress_bar), fraction);
+        g_signal_handlers_unblock_by_func(state->progress_bar, on_change_value, state);
+    }
+    if (state->immersive_progress) {
+        gtk_progress_bar_set_fraction(GTK_PROGRESS_BAR(state->immersive_progress), fraction);
+    }
+    if (state->immersive_time) {
+        gtk_label_set_text(GTK_LABEL(state->immersive_time), immersive_time_str);
+    }
+    if (state->vertical_display) {
+        vertical_display_update_position(state->vertical_display,
+                                         (gint64)(pos * 1000000.0),
+                                         (gint64)(length * 1000000.0));
+    }
+}
+
 static gint64 get_variant_as_int64(GVariant *value) {
     if (value == NULL) return 0;
     if (g_variant_is_of_type(value, G_VARIANT_TYPE_INT64)) return g_variant_get_int64(value);
@@ -1762,6 +2317,18 @@ static gboolean clear_seeking_flag(gpointer user_data) {
 }
 
 static void perform_seek(AppState *state, gdouble fraction) {
+    if (state->local_active) {
+        if (state->local_length > 0.0 && state->local_frame_count > 0 && state->local_in) {
+            gint target_frame = (gint)(fraction * state->local_frame_count);
+            if (target_frame < 0) target_frame = 0;
+            gchar *command = g_strdup_printf("JUMP 1 %d\n", target_frame);
+            local_player_send(state, command);
+            g_free(command);
+            state->local_position = fraction * state->local_length;
+            local_player_update_position_ui(state);
+        }
+        return;
+    }
     if (!state->mpris_proxy) return;
     
     GVariant *metadata = g_dbus_proxy_get_cached_property(state->mpris_proxy, "Metadata");
@@ -1796,6 +2363,23 @@ static void on_change_value(GtkRange *range, GtkScrollType scroll, gdouble value
     AppState *state = (AppState *)user_data;
     state->is_seeking = TRUE;
     
+    if (state->local_active && state->local_length > 0.0) {
+        gint64 target_pos = (gint64)(value * state->local_length);
+        gint64 pos_seconds = target_pos;
+        gint64 len_seconds = (gint64)state->local_length;
+        gint64 rem_seconds = len_seconds - pos_seconds;
+        char time_str[32];
+        if (rem_seconds >= 0) {
+            snprintf(time_str, sizeof(time_str), "-%ld:%02ld",
+                     (long)(rem_seconds / 60), (long)(rem_seconds % 60));
+        } else {
+            snprintf(time_str, sizeof(time_str), "%ld:%02ld",
+                     (long)(pos_seconds / 60), (long)(pos_seconds % 60));
+        }
+        gtk_label_set_text(GTK_LABEL(state->time_remaining), time_str);
+        return;
+    }
+
     if (state->mpris_proxy) {
         GVariant *metadata = g_dbus_proxy_get_cached_property(state->mpris_proxy, "Metadata");
         if (metadata) {
@@ -1927,6 +2511,10 @@ static void on_position_received(GObject *source_object, GAsyncResult *res, gpoi
 
 static void update_position(AppState *state) {
     if (state->is_seeking) return;
+    if (state->local_active) {
+        local_player_update_position_ui(state);
+        return;
+    }
     if (!state->mpris_proxy) return;
     
     g_dbus_proxy_call(state->mpris_proxy,
@@ -2097,26 +2685,25 @@ static void update_metadata(AppState *state) {
     
 }
 
+static void set_playing_ui(AppState *state, gboolean playing) {
+    gboolean was_playing = state->is_playing;
+    state->is_playing = playing;
+
+    gchar *icon_path = get_icon_path(state->is_playing ? "pause.svg" : "play.svg");
+    gtk_image_set_from_file(GTK_IMAGE(state->play_icon), icon_path);
+    free_path(icon_path);
+
+    if (state->vertical_display && was_playing != state->is_playing) {
+        vertical_display_set_paused(state->vertical_display, !state->is_playing);
+    }
+}
+
 static void update_playback_status(AppState *state) {
     if (!state->mpris_proxy) return;
     GVariant *status_var = g_dbus_proxy_get_cached_property(state->mpris_proxy, "PlaybackStatus");
     if (status_var) {
         const gchar *status = g_variant_get_string(status_var, NULL);
-        gboolean was_playing = state->is_playing;
-        state->is_playing = g_strcmp0(status, "Playing") == 0;
-        
-        gchar *icon_path = get_icon_path(state->is_playing ? "pause.svg" : "play.svg");
-        gtk_image_set_from_file(GTK_IMAGE(state->play_icon), icon_path);
-        free_path(icon_path);
-        
-        // UPDATE VERTICAL DISPLAY
-        if (state->vertical_display) {
-            // Only notify if status changed
-            if (was_playing != state->is_playing) {
-                vertical_display_set_paused(state->vertical_display, !state->is_playing);
-            }
-        }
-        
+        set_playing_ui(state, g_strcmp0(status, "Playing") == 0);
         g_variant_unref(status_var);
     }
 }
@@ -2180,6 +2767,7 @@ static void on_player_name_changed(GDBusConnection *connection,
 }
 
 static void connect_to_player(AppState *state, const gchar *bus_name) {
+    if (state->local_active) local_player_deactivate(state);
     if (state->mpris_proxy) g_object_unref(state->mpris_proxy);
     g_free(state->current_player);
     state->current_player = g_strdup(bus_name);
@@ -2248,6 +2836,7 @@ static void find_active_player(AppState *state) {
         g_ptr_array_free(available_players, TRUE);
         g_object_unref(dbus_proxy);
         g_print("No MPRIS players found\n");
+        local_player_start(state);
         return;
     }
     
@@ -2289,6 +2878,8 @@ static void find_active_player(AppState *state) {
     
     if (selected_player) {
         connect_to_player(state, selected_player);
+    } else {
+        local_player_start(state);
     }
     
     g_ptr_array_free(available_players, TRUE);
@@ -2297,8 +2888,13 @@ static void find_active_player(AppState *state) {
 
 static void on_play_clicked(GtkButton *button, gpointer user_data) {
     AppState *state = (AppState *)user_data;
+    if (state->local_active) {
+        local_player_toggle(state);
+        return;
+    }
     if (!state->mpris_proxy) {
         find_active_player(state);
+        if (state->local_active) local_player_toggle(state);
         return;
     }
     g_dbus_proxy_call(state->mpris_proxy, "PlayPause", NULL,
@@ -2307,6 +2903,13 @@ static void on_play_clicked(GtkButton *button, gpointer user_data) {
 
 static void on_next_clicked(GtkButton *button, gpointer user_data) {
     AppState *state = (AppState *)user_data;
+    if (state->local_active) {
+        if (state->vertical_display) {
+            vertical_display_notify_skip(state->vertical_display);
+        }
+        local_player_next(state);
+        return;
+    }
     if (!state->mpris_proxy) return;
     
     // Notify vertical display about skip
@@ -2320,6 +2923,13 @@ static void on_next_clicked(GtkButton *button, gpointer user_data) {
 
 static void on_prev_clicked(GtkButton *button, gpointer user_data) {
     AppState *state = (AppState *)user_data;
+    if (state->local_active) {
+        if (state->vertical_display) {
+            vertical_display_notify_skip(state->vertical_display);
+        }
+        local_player_prev(state);
+        return;
+    }
     if (!state->mpris_proxy) return;
     
     // Notify vertical display about skip
@@ -2368,6 +2978,10 @@ static void set_expanded_state(AppState *state, gboolean expanded) {
 static void on_backdrop_pressed(GtkGestureClick *gesture, int n_press, double x, double y, gpointer user_data) {
     (void)gesture; (void)n_press; (void)x; (void)y;
     AppState *state = (AppState *)user_data;
+    if (state->is_settings_open) {
+        settings_view_set_open(state, FALSE);
+        return;
+    }
     if (state->is_immersive_view) immersive_view_set_open(state, FALSE);
     if (state->is_expanded) set_expanded_state(state, FALSE);
 }
@@ -2375,6 +2989,10 @@ static void on_backdrop_pressed(GtkGestureClick *gesture, int n_press, double x,
 static void on_expand_clicked(GtkButton *button, gpointer user_data) {
     AppState *state = (AppState *)user_data;
 
+    if (state->is_settings_open) {
+        settings_view_set_open(state, FALSE);
+        return;
+    }
     if (state->is_immersive_view) {
         immersive_view_set_open(state, FALSE);
         return;
@@ -2430,26 +3048,984 @@ static void on_volume_visibility_changed(GObject *revealer, GParamSpec *pspec, g
     }
 }
 
-static void load_css() {
-    gchar *css_path = get_style_path();
-    GtkCssProvider *provider = gtk_css_provider_new();
-    GFile *base_file = g_file_new_for_path(css_path);
-    GError *base_error = NULL;
-    gchar *base_contents = NULL;
-    gsize base_length = 0;
+// =============================================================================
+// THEME LOADING & SETTINGS PANEL
+// =============================================================================
 
-    if (g_file_load_contents(base_file, NULL, &base_contents, &base_length, NULL, &base_error)) {
-        gtk_css_provider_load_from_string(provider, base_contents);
-gtk_style_context_add_provider_for_display(gdk_display_get_default(),
-    GTK_STYLE_PROVIDER(provider), GTK_STYLE_PROVIDER_PRIORITY_USER);
-        g_free(base_contents);
-    } else {
-        g_warning("Failed to load CSS: %s", base_error ? base_error->message : "Unknown");
-        if (base_error) g_error_free(base_error);
+static GtkCssProvider *active_css_provider = NULL;
+static gchar *active_theme_name = NULL;
+
+static void settings_set_status(AppState *state, const gchar *text);
+static void settings_update_theme_cards(AppState *state);
+
+static gint compare_theme_names(gconstpointer a, gconstpointer b) {
+    return g_ascii_strcasecmp(*(const gchar * const *)a, *(const gchar * const *)b);
+}
+
+static GPtrArray* collect_theme_names(void) {
+    GPtrArray *names = g_ptr_array_new_with_free_func(g_free);
+    GHashTable *seen = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
+    gchar *dirs[] = {
+        g_strdup("themes"),
+        g_build_filename(g_get_user_data_dir(), "oryn", "themes", NULL),
+        g_strdup("/usr/share/oryn/themes")
+    };
+
+    for (int i = 0; i < 3; i++) {
+        GDir *dir = g_dir_open(dirs[i], 0, NULL);
+        if (!dir) continue;
+        const gchar *entry;
+        while ((entry = g_dir_read_name(dir)) != NULL) {
+            if (!g_str_has_suffix(entry, ".css")) continue;
+            gchar *name = g_strndup(entry, strlen(entry) - 4);
+            if (!g_hash_table_contains(seen, name)) {
+                g_hash_table_add(seen, g_strdup(name));
+                g_ptr_array_add(names, name);
+            } else {
+                g_free(name);
+            }
+        }
+        g_dir_close(dir);
     }
-    g_object_unref(base_file);
-    g_object_unref(provider);
-    free_path(css_path);
+
+    g_hash_table_destroy(seen);
+    for (int i = 0; i < 3; i++) g_free(dirs[i]);
+    g_ptr_array_sort(names, compare_theme_names);
+    return names;
+}
+
+static gchar* find_theme_path(const gchar *name) {
+    if (!name || !name[0]) return NULL;
+    gchar *filename = g_strdup_printf("%s.css", name);
+    gchar *candidates[] = {
+        g_build_filename("themes", filename, NULL),
+        g_build_filename(g_get_user_data_dir(), "oryn", "themes", filename, NULL),
+        g_strdup_printf("/usr/share/oryn/themes/%s", filename)
+    };
+
+    gchar *found = NULL;
+    for (int i = 0; i < 3; i++) {
+        if (g_file_test(candidates[i], G_FILE_TEST_EXISTS)) {
+            found = g_strdup(candidates[i]);
+            break;
+        }
+    }
+
+    for (int i = 0; i < 3; i++) g_free(candidates[i]);
+    g_free(filename);
+    return found;
+}
+
+static gchar* find_layout_css_path(void) {
+    gchar *candidates[] = {
+        g_strdup("style-layout.css"),
+        g_build_filename(g_get_user_data_dir(), "oryn", "style-layout.css", NULL),
+        g_strdup("/usr/share/oryn/style-layout.css")
+    };
+    gchar *found = NULL;
+    for (int i = 0; i < 3; i++) {
+        if (g_file_test(candidates[i], G_FILE_TEST_EXISTS)) {
+            found = g_strdup(candidates[i]);
+            break;
+        }
+    }
+    for (int i = 0; i < 3; i++) g_free(candidates[i]);
+    return found;
+}
+
+static gboolean compose_theme_css(const gchar *theme_name, gchar **out_css) {
+    if (!theme_name || !out_css) return FALSE;
+    gchar *theme_path = find_theme_path(theme_name);
+    gchar *layout_path = find_layout_css_path();
+    if (!theme_path || !layout_path) {
+        g_free(theme_path);
+        g_free(layout_path);
+        return FALSE;
+    }
+
+    gchar *theme_css = NULL;
+    gchar *layout_css = NULL;
+    gboolean ok = g_file_get_contents(theme_path, &theme_css, NULL, NULL) &&
+                  g_file_get_contents(layout_path, &layout_css, NULL, NULL);
+    if (ok) {
+        *out_css = g_strconcat(theme_css, "\n", layout_css, NULL);
+    }
+    g_free(theme_css);
+    g_free(layout_css);
+    g_free(theme_path);
+    g_free(layout_path);
+    return ok;
+}
+
+static gchar* get_configured_theme(void) {
+    gchar *dir = g_build_filename(g_get_user_config_dir(), "oryn", NULL);
+    gchar *path = g_build_filename(dir, "config.conf", NULL);
+    GKeyFile *keyfile = g_key_file_new();
+    gchar *theme = NULL;
+    if (g_key_file_load_from_file(keyfile, path, G_KEY_FILE_NONE, NULL)) {
+        theme = g_key_file_get_string(keyfile, "General", "theme", NULL);
+        if (theme) {
+            gchar *trimmed = g_strstrip(theme);
+            if (trimmed != theme) memmove(theme, trimmed, strlen(trimmed) + 1);
+            if (!theme[0]) { g_free(theme); theme = NULL; }
+        }
+    }
+    g_key_file_free(keyfile);
+    g_free(path);
+    g_free(dir);
+    return theme;
+}
+
+static gchar* detect_theme_name(const gchar *css) {
+    if (!css) return NULL;
+    GPtrArray *names = collect_theme_names();
+    gchar *found = NULL;
+    for (guint i = 0; i < names->len; i++) {
+        const gchar *name = g_ptr_array_index(names, i);
+        gchar *path = find_theme_path(name);
+        gchar *theme_css = NULL;
+        if (path && g_file_get_contents(path, &theme_css, NULL, NULL) &&
+            g_str_has_prefix(css, theme_css)) {
+            found = g_strdup(name);
+        }
+        g_free(theme_css);
+        g_free(path);
+        if (found) break;
+    }
+    g_ptr_array_free(names, TRUE);
+    return found;
+}
+
+static void set_active_theme_name(const gchar *name) {
+    g_free(active_theme_name);
+    active_theme_name = name && name[0] ? g_strdup(name) : NULL;
+}
+
+static void css_provider_set(const gchar *css) {
+    if (!css) return;
+    GtkCssProvider *provider = gtk_css_provider_new();
+    gtk_css_provider_load_from_string(provider, css);
+    GdkDisplay *display = gdk_display_get_default();
+    gtk_style_context_add_provider_for_display(display, GTK_STYLE_PROVIDER(provider),
+                                               GTK_STYLE_PROVIDER_PRIORITY_USER);
+    if (active_css_provider) {
+        gtk_style_context_remove_provider_for_display(display,
+            GTK_STYLE_PROVIDER(active_css_provider));
+        g_object_unref(active_css_provider);
+    }
+    active_css_provider = provider;
+}
+
+static void write_user_style(const gchar *css) {
+    if (!css) return;
+    gchar *dir = g_build_filename(g_get_user_data_dir(), "oryn", NULL);
+    g_mkdir_with_parents(dir, 0755);
+    gchar *path = g_build_filename(dir, "style.css", NULL);
+    g_file_set_contents(path, css, -1, NULL);
+    g_free(path);
+    g_free(dir);
+}
+
+static void settings_apply_theme(AppState *state, const gchar *name) {
+    gchar *css = NULL;
+    if (!compose_theme_css(name, &css)) {
+        settings_set_status(state, "Theme file not found");
+        return;
+    }
+
+    css_provider_set(css);
+    write_user_style(css);
+    g_free(css);
+    set_active_theme_name(name);
+    layout_set_config_value("General", "theme", name);
+    settings_update_theme_cards(state);
+    settings_set_status(state, "Theme applied");
+}
+
+static gboolean parse_css_color_var(const gchar *css, const gchar *var, GdkRGBA *out) {
+    if (!css || !var || !out) return FALSE;
+    const gchar *p = strstr(css, var);
+    if (!p) return FALSE;
+    p += strlen(var);
+    while (*p == ' ' || *p == '\t') p++;
+    if (*p != ':') return FALSE;
+    p++;
+    while (*p == ' ' || *p == '\t') p++;
+    const gchar *end = p;
+    while (*end && *end != ';' && *end != '\n' && *end != '\r') end++;
+    gchar *value = g_strndup(p, (gsize)(end - p));
+    gchar *trimmed = g_strstrip(value);
+    gboolean ok = gdk_rgba_parse(out, trimmed);
+    g_free(value);
+    return ok;
+}
+
+static void load_css(void) {
+    gchar *css = NULL;
+    gchar *configured = get_configured_theme();
+    if (configured && compose_theme_css(configured, &css)) {
+        set_active_theme_name(configured);
+    } else {
+        gchar *css_path = get_style_path();
+        if (g_file_get_contents(css_path, &css, NULL, NULL)) {
+            gchar *detected = detect_theme_name(css);
+            set_active_theme_name(detected);
+            g_free(detected);
+        } else {
+            g_warning("Failed to load CSS from %s", css_path);
+        }
+        free_path(css_path);
+    }
+    g_free(configured);
+
+    if (css) {
+        css_provider_set(css);
+        g_free(css);
+    }
+}
+
+typedef struct {
+    GdkRGBA bg;
+    GdkRGBA play;
+    GdkRGBA expand;
+} ThemeSwatch;
+
+typedef enum {
+    SETTING_NONE = 0,
+    SETTING_AUTO_HIDE,
+    SETTING_MARGIN,
+    SETTING_EXCLUSIVE_ZONE,
+    SETTING_LAYER,
+    SETTING_EDGE,
+    SETTING_VIS_ENABLED,
+    SETTING_VIS_IDLE,
+    SETTING_VERT_ENABLED,
+    SETTING_VERT_IDLE,
+    SETTING_NOTIFY_ENABLED,
+    SETTING_NOW_PLAYING,
+    SETTING_PLAYER_PREF,
+    SETTING_LOCAL_CMD,
+    SETTING_LOCAL_DIR,
+    SETTING_KEY_VIS,
+    SETTING_KEY_EXPAND
+} SettingKind;
+
+typedef struct {
+    AppState *state;
+    SettingKind kind;
+    const gchar *section;
+    const gchar *key;
+} SettingBinding;
+
+static void settings_set_status(AppState *state, const gchar *text) {
+    if (!state || !state->settings_status_label) return;
+    gtk_label_set_text(GTK_LABEL(state->settings_status_label), text ? text : "");
+    gtk_widget_add_css_class(state->settings_status_label, "saved");
+}
+
+static void settings_update_theme_cards(AppState *state) {
+    if (!state || !state->settings_theme_flow) return;
+    for (gint i = 0;; i++) {
+        GtkFlowBoxChild *fc = gtk_flow_box_get_child_at_index(
+            GTK_FLOW_BOX(state->settings_theme_flow), i);
+        if (!fc) break;
+        GtkWidget *btn = gtk_flow_box_child_get_child(fc);
+        const gchar *name = btn ? g_object_get_data(G_OBJECT(btn), "theme-name") : NULL;
+        if (name && g_strcmp0(name, active_theme_name) == 0)
+            gtk_widget_add_css_class(btn, "active");
+        else if (btn)
+            gtk_widget_remove_css_class(btn, "active");
+    }
+}
+
+static void settings_restart_local(AppState *state) {
+    if (!state) return;
+    if (state->mpris_proxy || state->current_player) return;
+    if (state->local_active) local_player_deactivate(state);
+    if (state->layout->local_music_command && state->layout->local_music_dir)
+        local_player_start(state);
+}
+
+static void settings_apply_bool(AppState *state, SettingKind kind, gboolean value) {
+    switch (kind) {
+        case SETTING_AUTO_HIDE:
+            state->layout->auto_hide = value;
+            if (!value) {
+                if (state->auto_hide_timer > 0) {
+                    g_source_remove(state->auto_hide_timer);
+                    state->auto_hide_timer = 0;
+                }
+            } else if (state->auto_hide_sensor) {
+                reset_auto_hide_timer(state);
+            }
+            break;
+        case SETTING_VIS_ENABLED:
+            state->layout->visualizer_enabled = value;
+            if (!state->layout->is_vertical) {
+                if (!value && state->is_idle_mode) exit_idle_mode(state);
+                if (!state->is_expanded && !state->is_settings_open) reset_idle_timer(state);
+            }
+            break;
+        case SETTING_VERT_ENABLED:
+            state->layout->vertical_display_enabled = value;
+            if (state->layout->is_vertical) {
+                if (!value && state->is_idle_mode) exit_vertical_idle_mode(state);
+                if (!state->is_expanded && !state->is_settings_open) reset_idle_timer(state);
+            }
+            break;
+        case SETTING_NOTIFY_ENABLED:
+            state->layout->notifications_enabled = value;
+            break;
+        case SETTING_NOW_PLAYING:
+            state->layout->now_playing_enabled = value;
+            break;
+        default:
+            break;
+    }
+}
+
+static void settings_apply_int(AppState *state, SettingKind kind, gint value) {
+    if (value < 0 && kind != SETTING_EXCLUSIVE_ZONE) value = 0;
+    switch (kind) {
+        case SETTING_MARGIN:
+            state->layout->margin = value;
+            layout_setup_window_anchors(GTK_WINDOW(state->window), state->layout);
+            if (state->capture_active && state->window_revealer) {
+                GtkWidget *content = state->window_revealer;
+                gtk_widget_set_margin_start(content, state->layout->edge == EDGE_LEFT ? value : 0);
+                gtk_widget_set_margin_end(content, state->layout->edge == EDGE_RIGHT ? value : 0);
+                gtk_widget_set_margin_top(content, state->layout->edge == EDGE_TOP ? value : 0);
+                gtk_widget_set_margin_bottom(content, state->layout->edge == EDGE_BOTTOM ? value : 0);
+            }
+            gtk_widget_queue_resize(state->window);
+            break;
+        case SETTING_EXCLUSIVE_ZONE:
+            state->layout->exclusive_zone = value;
+            if (!state->capture_active)
+                gtk_layer_set_exclusive_zone(GTK_WINDOW(state->window), value);
+            break;
+        case SETTING_VIS_IDLE:
+            state->layout->visualizer_idle_timeout = value;
+            if (!state->layout->is_vertical) {
+                if (state->is_idle_mode && value == 0) exit_idle_mode(state);
+                if (!state->is_expanded && !state->is_settings_open) reset_idle_timer(state);
+            }
+            break;
+        case SETTING_VERT_IDLE:
+            state->layout->vertical_display_scroll_interval = value;
+            if (state->layout->is_vertical) {
+                if (state->is_idle_mode && value == 0) exit_vertical_idle_mode(state);
+                if (!state->is_expanded && !state->is_settings_open) reset_idle_timer(state);
+            }
+            break;
+        default:
+            break;
+    }
+}
+
+static void settings_apply_entry(AppState *state, SettingKind kind, const gchar *value) {
+    switch (kind) {
+        case SETTING_PLAYER_PREF: {
+            if (state->layout->player_preference) {
+                g_strfreev(state->layout->player_preference);
+                state->layout->player_preference = NULL;
+            }
+            state->layout->player_preference_count = 0;
+            if (value[0]) {
+                gchar **raw = g_strsplit(value, ",", -1);
+                gint valid = 0;
+                for (gint i = 0; raw[i]; i++) {
+                    gchar *part = g_strstrip(g_strdup(raw[i]));
+                    if (part[0]) valid++;
+                    g_free(part);
+                }
+                if (valid > 0) {
+                    gchar **prefs = g_new0(gchar *, valid + 1);
+                    gint idx = 0;
+                    for (gint i = 0; raw[i]; i++) {
+                        gchar *part = g_strstrip(g_strdup(raw[i]));
+                        if (part[0]) prefs[idx++] = part;
+                        else g_free(part);
+                    }
+                    state->layout->player_preference = prefs;
+                    state->layout->player_preference_count = valid;
+                }
+                g_strfreev(raw);
+            }
+            break;
+        }
+        case SETTING_LOCAL_CMD:
+            g_free(state->layout->local_music_command);
+            state->layout->local_music_command = value[0] ? g_strdup(value) : NULL;
+            settings_restart_local(state);
+            break;
+        case SETTING_LOCAL_DIR:
+            g_free(state->layout->local_music_dir);
+            if (value[0]) {
+                if (g_str_has_prefix(value, "~/"))
+                    state->layout->local_music_dir =
+                        g_build_filename(g_get_home_dir(), value + 2, NULL);
+                else
+                    state->layout->local_music_dir = g_strdup(value);
+            } else {
+                state->layout->local_music_dir = NULL;
+            }
+            settings_restart_local(state);
+            break;
+        case SETTING_KEY_VIS:
+            g_free(state->layout->toggle_visibility_bind);
+            state->layout->toggle_visibility_bind = g_strdup(value);
+            break;
+        case SETTING_KEY_EXPAND:
+            g_free(state->layout->toggle_expand_bind);
+            state->layout->toggle_expand_bind = g_strdup(value);
+            break;
+        default:
+            break;
+    }
+}
+
+static void settings_bind(GtkWidget *widget, AppState *state, SettingKind kind,
+                          const gchar *section, const gchar *key) {
+    SettingBinding *binding = g_new0(SettingBinding, 1);
+    binding->state = state;
+    binding->kind = kind;
+    binding->section = section;
+    binding->key = key;
+    g_object_set_data_full(G_OBJECT(widget), "setting-binding", binding, g_free);
+}
+
+static void on_settings_switch_notify(GObject *obj, GParamSpec *pspec, gpointer user_data) {
+    (void)pspec;
+    (void)user_data;
+    SettingBinding *binding = g_object_get_data(obj, "setting-binding");
+    if (!binding) return;
+    gboolean value = gtk_switch_get_active(GTK_SWITCH(obj));
+    AppState *state = binding->state;
+    settings_apply_bool(state, binding->kind, value);
+    layout_set_config_value(binding->section, binding->key,
+        binding->kind == SETTING_AUTO_HIDE ? (value ? "on" : "off") : (value ? "true" : "false"));
+
+    if (binding->kind == SETTING_AUTO_HIDE && value && !state->auto_hide_sensor)
+        settings_set_status(state, "Saved · restart to enable auto-hide");
+    else if (binding->kind == SETTING_VIS_ENABLED && value && !state->visualizer)
+        settings_set_status(state, "Saved · restart to enable the visualizer");
+    else if (binding->kind == SETTING_VERT_ENABLED && value && !state->vertical_display)
+        settings_set_status(state, "Saved · restart to enable vertical display");
+    else
+        settings_set_status(state, "Saved");
+}
+
+static void on_settings_spin_changed(GtkSpinButton *spin, gpointer user_data) {
+    (void)user_data;
+    SettingBinding *binding = g_object_get_data(G_OBJECT(spin), "setting-binding");
+    if (!binding) return;
+    gint value = gtk_spin_button_get_value_as_int(spin);
+    AppState *state = binding->state;
+    settings_apply_int(state, binding->kind, value);
+    gchar *text = g_strdup_printf("%d", value);
+    layout_set_config_value(binding->section, binding->key, text);
+    g_free(text);
+    settings_set_status(state, "Saved");
+}
+
+static void on_settings_dropdown_notify(GObject *obj, GParamSpec *pspec, gpointer user_data) {
+    (void)pspec;
+    (void)user_data;
+    SettingBinding *binding = g_object_get_data(obj, "setting-binding");
+    if (!binding) return;
+    guint selected = gtk_drop_down_get_selected(GTK_DROP_DOWN(obj));
+    AppState *state = binding->state;
+    static const gchar *edges[] = {"right", "left", "top", "bottom"};
+    static const gchar *layers[] = {"background", "bottom", "top", "overlay"};
+
+    if (binding->kind == SETTING_EDGE) {
+        const gchar *value = selected < 4 ? edges[selected] : "right";
+        layout_set_config_value(binding->section, binding->key, value);
+        settings_set_status(state, "Saved · restart Oryn to change position");
+    } else if (binding->kind == SETTING_LAYER) {
+        layout_set_config_value(binding->section, binding->key,
+            selected < 4 ? layers[selected] : "overlay");
+        settings_set_status(state, "Saved · restart Oryn to change layer");
+    }
+}
+
+static void settings_apply_entry_now(GtkWidget *widget) {
+    SettingBinding *binding = g_object_get_data(G_OBJECT(widget), "setting-binding");
+    if (!binding) return;
+    const gchar *raw = gtk_editable_get_text(GTK_EDITABLE(widget));
+    gchar *value = g_strstrip(g_strdup(raw ? raw : ""));
+    AppState *state = binding->state;
+    settings_apply_entry(state, binding->kind, value);
+    layout_set_config_value(binding->section, binding->key, value);
+    settings_set_status(state, "Saved");
+    g_free(value);
+}
+
+static void on_settings_entry_activate(GtkEntry *entry, gpointer user_data) {
+    (void)user_data;
+    settings_apply_entry_now(GTK_WIDGET(entry));
+}
+
+static void on_settings_entry_leave(GtkEventControllerFocus *controller, gpointer user_data) {
+    (void)user_data;
+    GtkWidget *widget = gtk_event_controller_get_widget(GTK_EVENT_CONTROLLER(controller));
+    if (widget) settings_apply_entry_now(widget);
+}
+
+static gchar* theme_display_name(const gchar *theme) {
+    gchar **parts = g_strsplit(theme, "-", -1);
+    GString *out = g_string_new(NULL);
+    for (gint i = 0; parts[i]; i++) {
+        if (!parts[i][0]) continue;
+        if (out->len > 0) g_string_append_c(out, ' ');
+        g_string_append_c(out, g_ascii_toupper(parts[i][0]));
+        if (parts[i][1]) g_string_append(out, parts[i] + 1);
+    }
+    g_strfreev(parts);
+    return g_string_free(out, FALSE);
+}
+
+static void draw_theme_swatch(GtkDrawingArea *area, cairo_t *cr,
+                              int width, int height, gpointer user_data) {
+    (void)area;
+    ThemeSwatch *sw = (ThemeSwatch *)user_data;
+    if (!sw) return;
+    double r = MIN(width, height) / 2.0 - 0.5;
+    if (r <= 0) return;
+    double cx = width / 2.0;
+    double cy = height / 2.0;
+
+    cairo_save(cr);
+    cairo_arc(cr, cx, cy, r, 0, 6.283185307179586);
+    cairo_clip(cr);
+
+    cairo_pattern_t *grad = cairo_pattern_create_linear(0, 0, width, height);
+    cairo_pattern_add_color_stop_rgba(grad, 0.0, sw->bg.red, sw->bg.green, sw->bg.blue, 1.0);
+    cairo_pattern_add_color_stop_rgba(grad, 0.52, sw->play.red, sw->play.green, sw->play.blue, 1.0);
+    cairo_pattern_add_color_stop_rgba(grad, 1.0, sw->expand.red, sw->expand.green, sw->expand.blue, 1.0);
+    cairo_set_source(cr, grad);
+    cairo_paint(cr);
+    cairo_pattern_destroy(grad);
+
+    cairo_pattern_t *gloss = cairo_pattern_create_linear(0, 0, 0, height);
+    cairo_pattern_add_color_stop_rgba(gloss, 0.0, 1, 1, 1, 0.3);
+    cairo_pattern_add_color_stop_rgba(gloss, 0.55, 1, 1, 1, 0.0);
+    cairo_set_source(cr, gloss);
+    cairo_paint(cr);
+    cairo_pattern_destroy(gloss);
+    cairo_restore(cr);
+
+    cairo_arc(cr, cx, cy, r, 0, 6.283185307179586);
+    cairo_set_source_rgba(cr, 1, 1, 1, 0.28);
+    cairo_set_line_width(cr, 1.0);
+    cairo_stroke(cr);
+}
+
+static void on_theme_card_clicked(GtkButton *button, gpointer user_data) {
+    AppState *state = (AppState *)user_data;
+    const gchar *name = g_object_get_data(G_OBJECT(button), "theme-name");
+    if (name) settings_apply_theme(state, name);
+}
+
+static GtkWidget* settings_theme_card_new(AppState *state, const gchar *name) {
+    gchar *path = find_theme_path(name);
+    gchar *css = NULL;
+    if (path) g_file_get_contents(path, &css, NULL, NULL);
+
+    ThemeSwatch *swatch = g_new0(ThemeSwatch, 1);
+    if (!css || !parse_css_color_var(css, "--bg-primary", &swatch->bg))
+        gdk_rgba_parse(&swatch->bg, "rgba(25, 25, 35, 0.95)");
+    if (!css || !parse_css_color_var(css, "--btn-play", &swatch->play))
+        gdk_rgba_parse(&swatch->play, "rgba(255, 100, 180, 0.95)");
+    if (!css || !parse_css_color_var(css, "--btn-expand", &swatch->expand))
+        gdk_rgba_parse(&swatch->expand, "rgba(140, 100, 255, 0.95)");
+    g_free(css);
+    g_free(path);
+
+    GtkWidget *button = gtk_button_new();
+    gtk_widget_add_css_class(button, "theme-card");
+    gtk_widget_set_hexpand(button, TRUE);
+    g_object_set_data_full(G_OBJECT(button), "theme-name", g_strdup(name), g_free);
+
+    GtkWidget *row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
+    GtkWidget *sw = gtk_drawing_area_new();
+    gtk_widget_set_size_request(sw, 26, 26);
+    gtk_widget_set_valign(sw, GTK_ALIGN_CENTER);
+    gtk_drawing_area_set_draw_func(GTK_DRAWING_AREA(sw), draw_theme_swatch, swatch, NULL);
+    g_object_set_data_full(G_OBJECT(sw), "theme-swatch", swatch, g_free);
+
+    gchar *display = theme_display_name(name);
+    GtkWidget *label = gtk_label_new(display);
+    g_free(display);
+    gtk_widget_add_css_class(label, "theme-card-name");
+    gtk_label_set_xalign(GTK_LABEL(label), 0.0);
+    gtk_label_set_ellipsize(GTK_LABEL(label), PANGO_ELLIPSIZE_END);
+    gtk_widget_set_hexpand(label, TRUE);
+
+    gtk_box_append(GTK_BOX(row), sw);
+    gtk_box_append(GTK_BOX(row), label);
+    gtk_button_set_child(GTK_BUTTON(button), row);
+    g_signal_connect(button, "clicked", G_CALLBACK(on_theme_card_clicked), state);
+    return button;
+}
+
+static GtkWidget* settings_row_new(const gchar *label_text, GtkWidget *control) {
+    GtkWidget *row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 12);
+    gtk_widget_add_css_class(row, "settings-row");
+    gtk_widget_set_valign(row, GTK_ALIGN_CENTER);
+
+    GtkWidget *label = gtk_label_new(label_text);
+    gtk_widget_add_css_class(label, "settings-row-label");
+    gtk_label_set_xalign(GTK_LABEL(label), 0.0);
+    gtk_widget_set_hexpand(label, TRUE);
+
+    gtk_widget_set_valign(control, GTK_ALIGN_CENTER);
+    gtk_box_append(GTK_BOX(row), label);
+    gtk_box_append(GTK_BOX(row), control);
+    return row;
+}
+
+static GtkWidget* settings_field_new(const gchar *label_text, GtkWidget *control) {
+    GtkWidget *box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 4);
+    gtk_widget_add_css_class(box, "settings-field");
+    GtkWidget *label = gtk_label_new(label_text);
+    gtk_widget_add_css_class(label, "settings-row-label");
+    gtk_label_set_xalign(GTK_LABEL(label), 0.0);
+    gtk_box_append(GTK_BOX(box), label);
+    gtk_box_append(GTK_BOX(box), control);
+    return box;
+}
+
+static GtkWidget* settings_card_new(GtkWidget *content, const gchar *title) {
+    GtkWidget *label = gtk_label_new(title);
+    gtk_widget_add_css_class(label, "settings-section-label");
+    gtk_label_set_xalign(GTK_LABEL(label), 0.0);
+    gtk_box_append(GTK_BOX(content), label);
+
+    GtkWidget *card = gtk_box_new(GTK_ORIENTATION_VERTICAL, 7);
+    gtk_widget_add_css_class(card, "settings-card");
+    gtk_box_append(GTK_BOX(content), card);
+    return card;
+}
+
+static GtkWidget* settings_switch_new(AppState *state, gboolean active, SettingKind kind,
+                                      const gchar *section, const gchar *key) {
+    GtkWidget *sw = gtk_switch_new();
+    gtk_switch_set_active(GTK_SWITCH(sw), active);
+    gtk_widget_set_halign(sw, GTK_ALIGN_END);
+    settings_bind(sw, state, kind, section, key);
+    g_signal_connect(sw, "notify::active", G_CALLBACK(on_settings_switch_notify), NULL);
+    return sw;
+}
+
+static GtkWidget* settings_spin_new(AppState *state, gint value, gint min, gint max,
+                                    SettingKind kind, const gchar *section, const gchar *key) {
+    GtkWidget *spin = gtk_spin_button_new_with_range(min, max, 1);
+    gtk_spin_button_set_value(GTK_SPIN_BUTTON(spin), value);
+    gtk_widget_set_size_request(spin, 88, -1);
+    gtk_widget_set_halign(spin, GTK_ALIGN_END);
+    settings_bind(spin, state, kind, section, key);
+    g_signal_connect(spin, "value-changed", G_CALLBACK(on_settings_spin_changed), NULL);
+    return spin;
+}
+
+static GtkWidget* settings_entry_new(AppState *state, const gchar *text,
+                                     const gchar *placeholder, SettingKind kind,
+                                     const gchar *section, const gchar *key) {
+    GtkWidget *entry = gtk_entry_new();
+    if (text) gtk_editable_set_text(GTK_EDITABLE(entry), text);
+    if (placeholder) gtk_entry_set_placeholder_text(GTK_ENTRY(entry), placeholder);
+    gtk_widget_set_hexpand(entry, TRUE);
+    settings_bind(entry, state, kind, section, key);
+
+    GtkEventController *focus = gtk_event_controller_focus_new();
+    g_signal_connect(focus, "leave", G_CALLBACK(on_settings_entry_leave), NULL);
+    gtk_widget_add_controller(entry, focus);
+    g_signal_connect(entry, "activate", G_CALLBACK(on_settings_entry_activate), NULL);
+    return entry;
+}
+
+static GtkWidget* settings_dropdown_new(AppState *state, const gchar * const *options,
+                                        guint selected, SettingKind kind,
+                                        const gchar *section, const gchar *key) {
+    GtkWidget *dropdown = gtk_drop_down_new_from_strings(options);
+    gtk_drop_down_set_selected(GTK_DROP_DOWN(dropdown), selected);
+    gtk_widget_set_size_request(dropdown, 132, -1);
+    gtk_widget_set_halign(dropdown, GTK_ALIGN_END);
+    settings_bind(dropdown, state, kind, section, key);
+    g_signal_connect(dropdown, "notify::selected", G_CALLBACK(on_settings_dropdown_notify), NULL);
+    return dropdown;
+}
+
+static void on_settings_close_clicked(GtkButton *button, gpointer user_data);
+static void settings_view_set_open(AppState *state, gboolean open);
+
+static GtkWidget* settings_panel_create(AppState *state) {
+    GtkWidget *panel = gtk_box_new(GTK_ORIENTATION_VERTICAL, 10);
+    gtk_widget_add_css_class(panel, "settings-panel");
+    gtk_widget_set_focusable(panel, TRUE);
+    state->settings_panel = panel;
+
+    GtkWidget *header = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 10);
+    gtk_widget_add_css_class(header, "settings-header");
+
+    GtkWidget *heading_box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 1);
+    gtk_widget_set_hexpand(heading_box, TRUE);
+    GtkWidget *heading = gtk_label_new("Settings");
+    gtk_widget_add_css_class(heading, "settings-heading");
+    gtk_label_set_xalign(GTK_LABEL(heading), 0.0);
+    GtkWidget *subtitle = gtk_label_new("Personalize your Oryn dock");
+    gtk_widget_add_css_class(subtitle, "settings-subtitle");
+    gtk_label_set_xalign(GTK_LABEL(subtitle), 0.0);
+    gtk_box_append(GTK_BOX(heading_box), heading);
+    gtk_box_append(GTK_BOX(heading_box), subtitle);
+
+    GtkWidget *close_btn = gtk_button_new_with_label("×");
+    gtk_widget_add_css_class(close_btn, "settings-close-button");
+    gtk_widget_set_valign(close_btn, GTK_ALIGN_CENTER);
+    gtk_widget_set_tooltip_text(close_btn, "Close settings");
+    g_object_set_data(G_OBJECT(close_btn), "settings-state", state);
+    g_signal_connect(close_btn, "clicked", G_CALLBACK(on_settings_close_clicked), NULL);
+
+    gtk_box_append(GTK_BOX(header), heading_box);
+    gtk_box_append(GTK_BOX(header), close_btn);
+    gtk_box_append(GTK_BOX(panel), header);
+
+    GtkWidget *scroll = gtk_scrolled_window_new();
+    gtk_widget_add_css_class(scroll, "settings-scroll");
+    gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(scroll),
+                                   GTK_POLICY_NEVER, GTK_POLICY_AUTOMATIC);
+    gtk_scrolled_window_set_min_content_height(GTK_SCROLLED_WINDOW(scroll), 420);
+    gtk_scrolled_window_set_max_content_height(GTK_SCROLLED_WINDOW(scroll), 500);
+    gtk_widget_set_size_request(scroll, 440, -1);
+    gtk_widget_set_hexpand(scroll, TRUE);
+    gtk_widget_set_vexpand(scroll, TRUE);
+
+    GtkWidget *content = gtk_box_new(GTK_ORIENTATION_VERTICAL, 10);
+    gtk_widget_add_css_class(content, "settings-content");
+    gtk_widget_set_hexpand(content, TRUE);
+
+    // Appearance / themes
+    GtkWidget *theme_card = settings_card_new(content, "Appearance");
+    GtkWidget *flow = gtk_flow_box_new();
+    state->settings_theme_flow = flow;
+    gtk_widget_add_css_class(flow, "theme-flow");
+    gtk_flow_box_set_selection_mode(GTK_FLOW_BOX(flow), GTK_SELECTION_NONE);
+    gtk_flow_box_set_homogeneous(GTK_FLOW_BOX(flow), TRUE);
+    gtk_flow_box_set_max_children_per_line(GTK_FLOW_BOX(flow), 3);
+    gtk_flow_box_set_row_spacing(GTK_FLOW_BOX(flow), 7);
+    gtk_flow_box_set_column_spacing(GTK_FLOW_BOX(flow), 7);
+    gtk_flow_box_set_activate_on_single_click(GTK_FLOW_BOX(flow), TRUE);
+    GPtrArray *themes = collect_theme_names();
+    for (guint i = 0; i < themes->len; i++) {
+        const gchar *name = g_ptr_array_index(themes, i);
+        gtk_flow_box_append(GTK_FLOW_BOX(flow), settings_theme_card_new(state, name));
+    }
+    g_ptr_array_free(themes, TRUE);
+    gtk_box_append(GTK_BOX(theme_card), flow);
+
+    // Music
+    GtkWidget *music_card = settings_card_new(content, "Music");
+    gchar *pref_text = NULL;
+    if (state->layout->player_preference && state->layout->player_preference_count > 0)
+        pref_text = g_strjoinv(",", state->layout->player_preference);
+    GtkWidget *pref_entry = settings_entry_new(state, pref_text ? pref_text : "",
+        "spotify, vlc, firefox", SETTING_PLAYER_PREF, "MusicPlayer", "preference");
+    g_free(pref_text);
+    gtk_box_append(GTK_BOX(music_card),
+        settings_field_new("Player preference", pref_entry));
+
+    GtkWidget *cmd_entry = settings_entry_new(state,
+        state->layout->local_music_command ? state->layout->local_music_command : "",
+        "mpg123", SETTING_LOCAL_CMD, "LocalMusic", "command");
+    gtk_box_append(GTK_BOX(music_card),
+        settings_field_new("Local player command", cmd_entry));
+
+    GtkWidget *dir_entry = settings_entry_new(state,
+        state->layout->local_music_dir ? state->layout->local_music_dir : "",
+        "~/Music", SETTING_LOCAL_DIR, "LocalMusic", "music_dir");
+    gtk_box_append(GTK_BOX(music_card),
+        settings_field_new("Music folder", dir_entry));
+
+    GtkWidget *music_hint = gtk_label_new("Leave the music folder empty to disable local playback.");
+    gtk_widget_add_css_class(music_hint, "settings-hint");
+    gtk_label_set_xalign(GTK_LABEL(music_hint), 0.0);
+    gtk_label_set_wrap(GTK_LABEL(music_hint), TRUE);
+    gtk_box_append(GTK_BOX(music_card), music_hint);
+
+    // Dock
+    GtkWidget *dock_card = settings_card_new(content, "Dock");
+    static const gchar *position_options[] = {"Right", "Left", "Top", "Bottom", NULL};
+    GtkWidget *position_dd = settings_dropdown_new(state, position_options,
+        (guint)state->layout->edge, SETTING_EDGE, "General", "edge");
+    gtk_box_append(GTK_BOX(dock_card), settings_row_new("Position", position_dd));
+
+    GtkWidget *margin_spin = settings_spin_new(state, state->layout->margin, 0, 200,
+        SETTING_MARGIN, "General", "margin");
+    gtk_box_append(GTK_BOX(dock_card), settings_row_new("Edge margin", margin_spin));
+
+    GtkWidget *autohide_switch = settings_switch_new(state, state->layout->auto_hide,
+        SETTING_AUTO_HIDE, "General", "auto_hide");
+    gtk_box_append(GTK_BOX(dock_card), settings_row_new("Auto-hide", autohide_switch));
+
+    static const gchar *layer_options[] = {"Background", "Bottom", "Top", "Overlay", NULL};
+    GtkWidget *layer_dd = settings_dropdown_new(state, layer_options,
+        (guint)state->layout->layer, SETTING_LAYER, "General", "layer");
+    gtk_box_append(GTK_BOX(dock_card), settings_row_new("Layer", layer_dd));
+
+    GtkWidget *exclusive_spin = settings_spin_new(state, state->layout->exclusive_zone, -1, 512,
+        SETTING_EXCLUSIVE_ZONE, "General", "exclusive_zone");
+    gtk_widget_set_tooltip_text(exclusive_spin, "-1 overlaps other surfaces, 0 respects them");
+    gtk_box_append(GTK_BOX(dock_card), settings_row_new("Exclusive zone", exclusive_spin));
+
+    GtkWidget *vis_key_entry = settings_entry_new(state,
+        state->layout->toggle_visibility_bind ? state->layout->toggle_visibility_bind : "",
+        "Super+Shift+M", SETTING_KEY_VIS, "Keybinds", "toggle_visibility");
+    gtk_box_append(GTK_BOX(dock_card),
+        settings_field_new("Visibility shortcut", vis_key_entry));
+
+    GtkWidget *exp_key_entry = settings_entry_new(state,
+        state->layout->toggle_expand_bind ? state->layout->toggle_expand_bind : "",
+        "Super+M", SETTING_KEY_EXPAND, "Keybinds", "toggle_expand");
+    gtk_box_append(GTK_BOX(dock_card),
+        settings_field_new("Expand shortcut", exp_key_entry));
+
+    GtkWidget *position_hint = gtk_label_new("Position changes take effect after Oryn restarts.");
+    gtk_widget_add_css_class(position_hint, "settings-hint");
+    gtk_label_set_xalign(GTK_LABEL(position_hint), 0.0);
+    gtk_label_set_wrap(GTK_LABEL(position_hint), TRUE);
+    gtk_box_append(GTK_BOX(dock_card), position_hint);
+
+    // Displays & alerts
+    GtkWidget *display_card = settings_card_new(content, "Displays & alerts");
+    GtkWidget *vis_switch = settings_switch_new(state, state->layout->visualizer_enabled,
+        SETTING_VIS_ENABLED, "Visualizer", "enabled");
+    gtk_box_append(GTK_BOX(display_card), settings_row_new("Visualizer", vis_switch));
+
+    GtkWidget *vis_timeout = settings_spin_new(state, state->layout->visualizer_idle_timeout,
+        0, 3600, SETTING_VIS_IDLE, "Visualizer", "idle_timeout");
+    gtk_box_append(GTK_BOX(display_card), settings_row_new("Visualizer timeout (s)", vis_timeout));
+
+    GtkWidget *vert_switch = settings_switch_new(state, state->layout->vertical_display_enabled,
+        SETTING_VERT_ENABLED, "VerticalDisplay", "enabled");
+    gtk_box_append(GTK_BOX(display_card), settings_row_new("Vertical display", vert_switch));
+
+    GtkWidget *vert_timeout = settings_spin_new(state, state->layout->vertical_display_scroll_interval,
+        0, 3600, SETTING_VERT_IDLE, "VerticalDisplay", "idle_timeout");
+    gtk_box_append(GTK_BOX(display_card), settings_row_new("Vertical timeout (s)", vert_timeout));
+
+    GtkWidget *notif_switch = settings_switch_new(state, state->layout->notifications_enabled,
+        SETTING_NOTIFY_ENABLED, "Notifications", "enabled");
+    gtk_box_append(GTK_BOX(display_card), settings_row_new("Notifications", notif_switch));
+
+    GtkWidget *playing_switch = settings_switch_new(state, state->layout->now_playing_enabled,
+        SETTING_NOW_PLAYING, "Notifications", "now_playing");
+    gtk_box_append(GTK_BOX(display_card), settings_row_new("Now-playing notifications", playing_switch));
+
+    gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(scroll), content);
+    gtk_box_append(GTK_BOX(panel), scroll);
+
+    GtkWidget *footer = gtk_label_new("Changes save automatically · Esc or click outside to close");
+    state->settings_status_label = footer;
+    gtk_widget_add_css_class(footer, "settings-footer");
+    gtk_label_set_xalign(GTK_LABEL(footer), 0.0);
+    gtk_box_append(GTK_BOX(panel), footer);
+
+    settings_update_theme_cards(state);
+    return panel;
+}
+
+static GtkWidget* settings_view_create(AppState *state) {
+    GtkWidget *panel = settings_panel_create(state);
+    gtk_widget_set_halign(panel, GTK_ALIGN_CENTER);
+    gtk_widget_set_valign(panel, GTK_ALIGN_CENTER);
+    GtkWidget *revealer = gtk_revealer_new();
+    state->settings_revealer = revealer;
+    gtk_widget_set_halign(revealer, GTK_ALIGN_CENTER);
+    gtk_widget_set_valign(revealer, GTK_ALIGN_CENTER);
+    gtk_revealer_set_transition_type(GTK_REVEALER(revealer), layout_get_transition_type(state->layout));
+    gtk_revealer_set_transition_duration(GTK_REVEALER(revealer), 360);
+    gtk_revealer_set_child(GTK_REVEALER(revealer), panel);
+    gtk_revealer_set_reveal_child(GTK_REVEALER(revealer), FALSE);
+    g_signal_connect(revealer, "notify::child-revealed",
+                     G_CALLBACK(on_revealer_transition_done), state);
+    return revealer;
+}
+
+static gboolean settings_fade_tick(gpointer user_data) {
+    AppState *state = (AppState *)user_data;
+    gdouble target = state->is_settings_open ? 1.0 : 0.0;
+    if (target > state->settings_opacity) {
+        state->settings_opacity += 0.12;
+        if (state->settings_opacity > 1.0) state->settings_opacity = 1.0;
+    } else {
+        state->settings_opacity -= 0.15;
+        if (state->settings_opacity < 0.0) state->settings_opacity = 0.0;
+    }
+    if (state->settings_panel)
+        gtk_widget_set_opacity(state->settings_panel, state->settings_opacity);
+    if (state->settings_opacity == target) {
+        state->settings_fade_timer = 0;
+        return G_SOURCE_REMOVE;
+    }
+    return G_SOURCE_CONTINUE;
+}
+
+static void on_settings_clicked(GtkButton *button, gpointer user_data) {
+    (void)button;
+    AppState *state = (AppState *)user_data;
+    settings_view_set_open(state, !state->is_settings_open);
+}
+
+static void on_settings_close_clicked(GtkButton *button, gpointer user_data) {
+    (void)user_data;
+    AppState *state = g_object_get_data(G_OBJECT(button), "settings-state");
+    if (state) settings_view_set_open(state, FALSE);
+}
+
+static void settings_view_set_open(AppState *state, gboolean open) {
+    if (!state || !state->settings_revealer) return;
+    if (open == state->is_settings_open) return;
+    state->is_settings_open = open;
+
+    if (open) {
+        if (state->is_immersive_view) immersive_view_set_open(state, FALSE);
+        if (state->is_idle_mode) exit_idle_mode(state);
+        if (state->idle_timer > 0) {
+            g_source_remove(state->idle_timer);
+            state->idle_timer = 0;
+        }
+        set_capture_mode(state, TRUE);
+        if (state->view_backdrop) gtk_widget_add_css_class(state->view_backdrop, "settings");
+        set_expanded_state(state, FALSE);
+        if (state->revealer) gtk_revealer_set_reveal_child(GTK_REVEALER(state->revealer), FALSE);
+        if (state->title_marquee) marquee_stop(state->title_marquee);
+
+        state->settings_opacity = 0.0;
+        if (state->settings_panel) {
+            gtk_widget_set_opacity(state->settings_panel, 0.0);
+            gtk_widget_add_css_class(state->settings_panel, "open");
+            settings_update_theme_cards(state);
+        }
+        gtk_revealer_set_reveal_child(GTK_REVEALER(state->settings_revealer), TRUE);
+        if (state->settings_fade_timer > 0) g_source_remove(state->settings_fade_timer);
+        state->settings_fade_timer = g_timeout_add(16, settings_fade_tick, state);
+        gtk_layer_set_keyboard_mode(GTK_WINDOW(state->window),
+                                    GTK_LAYER_SHELL_KEYBOARD_MODE_ON_DEMAND);
+        if (state->settings_panel) gtk_widget_grab_focus(state->settings_panel);
+    } else {
+        if (state->view_backdrop) gtk_widget_remove_css_class(state->view_backdrop, "settings");
+        if (state->settings_panel)
+            gtk_widget_remove_css_class(state->settings_panel, "open");
+        gtk_revealer_set_reveal_child(GTK_REVEALER(state->settings_revealer), FALSE);
+        if (state->settings_fade_timer > 0) g_source_remove(state->settings_fade_timer);
+        state->settings_fade_timer = g_timeout_add(16, settings_fade_tick, state);
+        gtk_layer_set_keyboard_mode(GTK_WINDOW(state->window),
+                                    GTK_LAYER_SHELL_KEYBOARD_MODE_NONE);
+        if (!state->is_expanded && !state->is_immersive_view) reset_idle_timer(state);
+    }
+    reset_auto_hide_timer(state);
 }
 
 static gboolean delayed_window_show(gpointer user_data) {
@@ -2461,6 +4037,7 @@ static gboolean delayed_revealer_reveal(gpointer user_data) {
     gtk_revealer_set_reveal_child(GTK_REVEALER(user_data), TRUE);
     return G_SOURCE_REMOVE;
 }
+
 
 
 static void activate(GtkApplication *app, gpointer user_data) {
@@ -2567,11 +4144,24 @@ static void activate(GtkApplication *app, gpointer user_data) {
     gtk_button_set_child(GTK_BUTTON(immersive_view_btn), immersive_icon);
     g_signal_connect(immersive_view_btn, "clicked", G_CALLBACK(on_immersive_view_clicked), state);
 
+    GtkWidget *settings_btn = gtk_button_new();
+    gtk_widget_set_size_request(settings_btn, 26, 26);
+    gtk_widget_set_valign(settings_btn, GTK_ALIGN_CENTER);
+    gtk_widget_set_tooltip_text(settings_btn, "Settings");
+    gtk_widget_add_css_class(settings_btn, "settings-button");
+    gchar *settings_icon_path = get_icon_path("settings.svg");
+    GtkWidget *settings_icon = gtk_image_new_from_file(settings_icon_path);
+    free_path(settings_icon_path);
+    gtk_image_set_pixel_size(GTK_IMAGE(settings_icon), 14);
+    gtk_button_set_child(GTK_BUTTON(settings_btn), settings_icon);
+    g_signal_connect(settings_btn, "clicked", G_CALLBACK(on_settings_clicked), state);
+
     ExpandedWidgets expanded_widgets = {
         .album_cover = album_cover, .source_label = source_label,
         .track_title = title_marquee, .artist_label = artist_label,
         .progress_bar = progress_bar, .time_remaining = time_remaining,
-        .immersive_view_btn = immersive_view_btn
+        .immersive_view_btn = immersive_view_btn,
+        .settings_btn = settings_btn
     };
     GtkWidget *expanded_section = layout_create_expanded_section(state->layout, &expanded_widgets);
 
@@ -2880,6 +4470,8 @@ if (state->layout->is_vertical) {
         gtk_widget_set_valign(window_revealer, GTK_ALIGN_END);
     }
 
+    GtkWidget *settings_revealer = settings_view_create(state);
+
     GtkWidget *window_overlay = gtk_overlay_new();
     state->window_overlay = window_overlay;
     GtkWidget *view_backdrop = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
@@ -2895,6 +4487,8 @@ if (state->layout->is_vertical) {
     gtk_overlay_set_child(GTK_OVERLAY(window_overlay), view_backdrop);
     gtk_overlay_add_overlay(GTK_OVERLAY(window_overlay), window_revealer);
     gtk_overlay_set_measure_overlay(GTK_OVERLAY(window_overlay), window_revealer, TRUE);
+    gtk_overlay_add_overlay(GTK_OVERLAY(window_overlay), settings_revealer);
+    gtk_overlay_set_measure_overlay(GTK_OVERLAY(window_overlay), settings_revealer, FALSE);
 
     gtk_window_set_child(GTK_WINDOW(window), window_overlay);
 
@@ -3052,6 +4646,18 @@ static void on_shutdown(GtkApplication *app, gpointer user_data) {
         g_source_remove(state->immersive_fade_timer);
         state->immersive_fade_timer = 0;
     }
+    if (state->settings_fade_timer > 0) {
+        g_source_remove(state->settings_fade_timer);
+        state->settings_fade_timer = 0;
+    }
+    if (active_css_provider) {
+        gtk_style_context_remove_provider_for_display(gdk_display_get_default(),
+            GTK_STYLE_PROVIDER(active_css_provider));
+        g_object_unref(active_css_provider);
+        active_css_provider = NULL;
+    }
+    g_free(active_theme_name);
+    active_theme_name = NULL;
     marquee_stop(state->title_marquee);
     marquee_stop(state->immersive_marquee);
     
@@ -3090,6 +4696,9 @@ static void on_shutdown(GtkApplication *app, gpointer user_data) {
             g_dbus_connection_signal_unsubscribe(bus, state->dbus_watch_id);
         }
         state->dbus_watch_id = 0;
+    }
+    if (state->local_active) {
+        local_player_deactivate(state);
     }
     if (state->mpris_proxy) {
         g_object_unref(state->mpris_proxy);

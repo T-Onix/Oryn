@@ -476,6 +476,10 @@ overlay {
     background-color: rgba(0, 0, 0, 0.18);
 }
 
+.view-backdrop.settings {
+    background-color: rgba(0, 0, 0, 0.42);
+}
+
 /* ========================================
    Immersive View
    ======================================== */
@@ -658,4 +662,297 @@ overlay {
     color: var(--text-muted);
     font-size: 12px;
     padding: 24px;
+}
+
+/* ========================================
+   Settings Button & Panel
+   ======================================== */
+
+.settings-button {
+    padding: 0;
+    margin: 0;
+    min-width: 26px;
+    min-height: 26px;
+    border-radius: 50%;
+    background: rgba(255, 255, 255, 0.08);
+    border: 1px solid var(--border-primary);
+    box-shadow: none;
+    transition: all 0.25s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.settings-button:hover {
+    background: linear-gradient(135deg, var(--btn-expand-hover), var(--btn-expand-hover-secondary));
+    border-color: var(--border-expand-hover);
+    box-shadow: 0 0 14px var(--shadow-expand);
+    transform: scale(1.08) rotate(30deg);
+}
+
+.settings-button:active {
+    transform: scale(0.94) rotate(-8deg);
+}
+
+.settings-revealer {
+    background: transparent;
+}
+
+.settings-panel {
+    background: linear-gradient(145deg, var(--bg-primary), var(--bg-secondary));
+    border-radius: var(--border-radius-section);
+    border: 1px solid var(--border-primary);
+    padding: 16px 16px 12px 16px;
+    min-width: 480px;
+    box-shadow: 0 16px 48px var(--shadow-button),
+                inset 0 1px 0 rgba(255, 255, 255, 0.09);
+}
+
+.settings-panel.open {
+    animation: settings-panel-in 260ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+@keyframes settings-panel-in {
+    from {
+        opacity: 0;
+        transform: translateY(10px) scale(0.985);
+    }
+    to {
+        opacity: 1;
+        transform: translateY(0) scale(1);
+    }
+}
+
+.settings-header {
+    padding-bottom: 10px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.settings-heading {
+    color: var(--text-primary);
+    font-size: 19px;
+    font-weight: 800;
+    letter-spacing: -0.2px;
+}
+
+.settings-subtitle {
+    color: var(--text-muted);
+    font-size: 11px;
+    font-weight: 600;
+}
+
+.settings-close-button {
+    padding: 0;
+    margin: 0;
+    min-width: 28px;
+    min-height: 28px;
+    border-radius: 50%;
+    background: rgba(255, 255, 255, 0.07);
+    border: 1px solid var(--border-primary);
+    color: var(--text-secondary);
+    font-size: 15px;
+    font-weight: 700;
+    box-shadow: none;
+    transition: all 0.22s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.settings-close-button:hover {
+    background: rgba(255, 255, 255, 0.16);
+    color: var(--text-primary);
+    transform: rotate(90deg) scale(1.05);
+}
+
+.settings-close-button:active {
+    transform: scale(0.92);
+}
+
+.settings-scroll {
+    background: transparent;
+    margin-top: 10px;
+}
+
+.settings-scroll scrollbar {
+    background: transparent;
+    min-width: 7px;
+}
+
+.settings-scroll scrollbar slider {
+    min-width: 5px;
+    min-height: 26px;
+    border-radius: 4px;
+    background: var(--border-button-hover);
+    transition: background 0.2s ease;
+}
+
+.settings-scroll scrollbar slider:hover {
+    background: var(--btn-expand);
+}
+
+.settings-content {
+    padding-right: 6px;
+}
+
+.settings-section-label {
+    color: var(--text-muted);
+    font-size: 10px;
+    font-weight: 800;
+    text-transform: uppercase;
+    letter-spacing: 1.4px;
+    margin-top: 4px;
+}
+
+.settings-card {
+    background: rgba(255, 255, 255, 0.045);
+    border: 1px solid rgba(255, 255, 255, 0.065);
+    border-radius: 14px;
+    padding: 10px 12px;
+}
+
+.settings-row {
+    min-height: 34px;
+}
+
+.settings-row-label {
+    color: var(--text-secondary);
+    font-size: 12px;
+    font-weight: 600;
+}
+
+.settings-hint {
+    color: var(--text-muted);
+    font-size: 10px;
+    font-weight: 500;
+}
+
+.settings-footer {
+    color: var(--text-muted);
+    font-size: 10px;
+    font-weight: 600;
+    padding-top: 8px;
+    border-top: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.settings-footer.saved {
+    color: var(--text-secondary);
+}
+
+.theme-flow {
+    background: transparent;
+}
+
+.theme-card {
+    background: rgba(255, 255, 255, 0.045);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: 12px;
+    padding: 7px 8px;
+    min-height: 34px;
+    box-shadow: none;
+    transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.theme-card:hover {
+    background: rgba(255, 255, 255, 0.09);
+    border-color: var(--border-expand-hover);
+    transform: translateY(-2px);
+    box-shadow: 0 5px 14px var(--shadow-button);
+}
+
+.theme-card.active {
+    background: linear-gradient(135deg, var(--bg-album-cover), var(--bg-album-secondary));
+    border-color: var(--border-expand-hover);
+    box-shadow: 0 0 0 1px var(--border-expand-hover),
+                0 5px 16px var(--shadow-expand);
+    transform: translateY(-1px);
+}
+
+.theme-card-name {
+    color: var(--text-primary);
+    font-size: 11px;
+    font-weight: 700;
+}
+
+.theme-card.active .theme-card-name {
+    color: var(--text-primary);
+}
+
+.settings-panel entry,
+.settings-panel spinbutton {
+    background: var(--bg-album-cover);
+    color: var(--text-primary);
+    border: 1px solid var(--border-primary);
+    border-radius: 10px;
+    min-height: 32px;
+    padding: 0 8px;
+    font-size: 12px;
+    font-weight: 600;
+    transition: all 0.2s ease;
+}
+
+.settings-panel entry:focus-within,
+.settings-panel entry:focus,
+.settings-panel spinbutton:focus-within,
+.settings-panel spinbutton:focus {
+    border-color: var(--border-expand-hover);
+    box-shadow: 0 0 0 2px var(--shadow-focus);
+}
+
+.settings-panel spinbutton button {
+    background: rgba(255, 255, 255, 0.06);
+    color: var(--text-secondary);
+    border: none;
+    box-shadow: none;
+    min-width: 24px;
+    min-height: 24px;
+    padding: 0;
+    transition: all 0.18s ease;
+}
+
+.settings-panel spinbutton button:hover {
+    background: rgba(255, 255, 255, 0.14);
+    color: var(--text-primary);
+}
+
+.settings-panel dropdown > button {
+    background: var(--bg-album-cover);
+    color: var(--text-primary);
+    border: 1px solid var(--border-primary);
+    border-radius: 10px;
+    min-height: 32px;
+    padding: 0 10px;
+    font-size: 12px;
+    font-weight: 600;
+    box-shadow: none;
+    transition: all 0.2s ease;
+}
+
+.settings-panel dropdown > button:hover {
+    border-color: var(--border-expand-hover);
+    background: var(--bg-album-secondary);
+}
+
+.settings-panel switch {
+    background: var(--progress-bg);
+    border: 1px solid var(--border-primary);
+    border-radius: 999px;
+    min-width: 42px;
+    min-height: 22px;
+    box-shadow: none;
+    transition: all 0.22s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.settings-panel switch:checked {
+    background: linear-gradient(135deg, var(--btn-play), var(--btn-expand));
+    border-color: var(--border-expand-hover);
+    box-shadow: 0 0 12px var(--shadow-expand);
+}
+
+.settings-panel switch slider {
+    background: var(--text-primary);
+    border-radius: 50%;
+    min-width: 16px;
+    min-height: 16px;
+    margin: 2px;
+    box-shadow: 0 2px 5px rgba(0, 0, 0, 0.35);
+    transition: all 0.22s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.settings-panel switch:checked slider {
+    background: #ffffff;
 }

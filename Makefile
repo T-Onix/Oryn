@@ -34,6 +34,7 @@ install: $(TARGET)
 	install -m644 icons/arrow-left.svg $(DATADIR)/icons/
 	install -m644 icons/arrow-right.svg $(DATADIR)/icons/
 	install -m644 icons/immersive-view.svg $(DATADIR)/icons/
+	install -m644 icons/settings.svg $(DATADIR)/icons/
 	install -m644 icons/volume-mute.svg $(DATADIR)/icons/
 	install -m644 icons/volume-low.svg $(DATADIR)/icons/
 	install -m644 icons/volume-medium.svg $(DATADIR)/icons/

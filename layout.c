@@ -47,6 +47,15 @@ gchar *default_config =
     "# Common names: spotify, vlc, firefox, chromium, mpd, rhythmbox, strawberry\n"
     "preference = spotify,vlc\n"
     "\n"
+    "[LocalMusic]\n"
+    "# Command used to play local music files when no MPRIS player is active\n"
+    "# Uses mpg123 remote-control mode (-R)\n"
+    "command = mpg123\n"
+    "\n"
+    "# Directory scanned recursively for audio files\n"
+    "# Leave empty to disable local playback\n"
+    "music_dir = ~/Music\n"
+    "\n"
     "[Keybinds]\n"
     "# Toggle Oryn visibility (hide/show entire window)\n"
     "toggle_visibility = Super+Shift+M\n"
@@ -99,6 +108,8 @@ config->vertical_display_enabled = TRUE;        // ADD THIS
 config->vertical_display_scroll_interval = 5;  // 5 second idle timeout (was 60)
 config->player_preference = NULL;               // NEW - No preference by default
 config->player_preference_count = 0;            // NEW
+config->local_music_command = g_strdup("mpg123");
+config->local_music_dir = NULL;
 
     
     if (g_key_file_load_from_file(keyfile, config_file, G_KEY_FILE_NONE, NULL)) {
@@ -202,6 +213,7 @@ gboolean now_playing = g_key_file_get_boolean(keyfile, "Notifications", "now_pla
             if (config->visualizer_idle_timeout < 0) config->visualizer_idle_timeout = 0;
         } else {
             g_error_free(error);
+            error = NULL;
         }
     
     
@@ -219,6 +231,7 @@ gboolean now_playing = g_key_file_get_boolean(keyfile, "Notifications", "now_pla
             if (config->vertical_display_scroll_interval < 0) config->vertical_display_scroll_interval = 0;
         } else {
             g_error_free(error);
+            error = NULL;
         }
         
         // Load MusicPlayer section - NEW
@@ -267,6 +280,39 @@ gboolean now_playing = g_key_file_get_boolean(keyfile, "Notifications", "now_pla
         } else if (error) {
             g_error_free(error);
         }
+
+        // Load LocalMusic section
+        error = NULL;
+        gchar *local_cmd = g_key_file_get_string(keyfile, "LocalMusic", "command", &error);
+        if (!error && local_cmd) {
+            gchar *trimmed = g_strstrip(g_strdup(local_cmd));
+            if (strlen(trimmed) > 0) {
+                config->local_music_command = g_strdup(trimmed);
+            }
+            g_free(trimmed);
+            g_free(local_cmd);
+        } else if (error) {
+            g_error_free(error);
+            error = NULL;
+        }
+
+        error = NULL;
+        gchar *local_dir = g_key_file_get_string(keyfile, "LocalMusic", "music_dir", &error);
+        if (!error && local_dir) {
+            gchar *trimmed = g_strstrip(g_strdup(local_dir));
+            if (strlen(trimmed) > 0) {
+                if (g_str_has_prefix(trimmed, "~/")) {
+                    config->local_music_dir = g_build_filename(g_get_home_dir(), trimmed + 2, NULL);
+                } else {
+                    config->local_music_dir = g_strdup(trimmed);
+                }
+            }
+            g_free(trimmed);
+            g_free(local_dir);
+        } else if (error) {
+            g_error_free(error);
+            error = NULL;
+        }
     }
     config->is_vertical = (config->edge == EDGE_RIGHT || config->edge == EDGE_LEFT);
     
@@ -291,8 +337,100 @@ void layout_free_config(LayoutConfig *config) {
         if (config->player_preference) {
             g_strfreev(config->player_preference);
         }
+        g_free(config->local_music_command);
+        g_free(config->local_music_dir);
         g_free(config);
     }
+}
+
+void layout_set_config_value(const gchar *section, const gchar *key, const gchar *value) {
+    if (!section || !key || !value) return;
+
+    gchar *config_dir = g_build_filename(g_get_user_config_dir(), "oryn", NULL);
+    gchar *config_file = g_build_filename(config_dir, "config.conf", NULL);
+    gchar *contents = NULL;
+    if (!g_file_get_contents(config_file, &contents, NULL, NULL)) {
+        g_free(config_file);
+        g_free(config_dir);
+        return;
+    }
+
+    gchar **lines = g_strsplit(contents, "\n", -1);
+    gsize n_lines = g_strv_length(lines);
+    gchar *wanted_section = g_strdup_printf("[%s]", section);
+
+    gint sec_start = -1;
+    gint sec_end = (gint)n_lines;
+    for (gsize i = 0; i < n_lines; i++) {
+        gchar *trimmed = g_strstrip(g_strdup(lines[i]));
+        if (sec_start < 0) {
+            if (g_strcmp0(trimmed, wanted_section) == 0) sec_start = (gint)i;
+        } else if (trimmed[0] == '[' && trimmed[strlen(trimmed) - 1] == ']') {
+            sec_end = (gint)i;
+            g_free(trimmed);
+            break;
+        }
+        g_free(trimmed);
+    }
+
+    gint replace_idx = -1;
+    gint insert_idx = -1;
+    if (sec_start >= 0) {
+        for (gint i = sec_start + 1; i < sec_end; i++) {
+            gchar *eq = strchr(lines[i], '=');
+            if (!eq) continue;
+            gchar *line_key = g_strndup(lines[i], (gsize)(eq - lines[i]));
+            gchar *trimmed_key = g_strstrip(line_key);
+            if (g_strcmp0(trimmed_key, key) == 0) {
+                replace_idx = i;
+                g_free(trimmed_key);
+                break;
+            }
+            g_free(trimmed_key);
+        }
+        if (replace_idx < 0) {
+            insert_idx = sec_start + 1;
+            for (gint i = sec_start + 1; i < sec_end; i++) {
+                gchar *trimmed = g_strstrip(g_strdup(lines[i]));
+                if (trimmed[0] != '\0') insert_idx = i + 1;
+                g_free(trimmed);
+            }
+        }
+    }
+
+    GPtrArray *out_lines = g_ptr_array_new_with_free_func(g_free);
+    for (gsize i = 0; i <= n_lines; i++) {
+        if (insert_idx >= 0 && (gsize)insert_idx == i)
+            g_ptr_array_add(out_lines, g_strdup_printf("%s = %s", key, value));
+        if (i == n_lines) break;
+        if (replace_idx >= 0 && (gsize)replace_idx == i)
+            g_ptr_array_add(out_lines, g_strdup_printf("%s = %s", key, value));
+        else
+            g_ptr_array_add(out_lines, g_strdup(lines[i]));
+    }
+
+    if (sec_start < 0) {
+        gboolean trailing_newline = n_lines > 0 && lines[n_lines - 1][0] == '\0';
+        guint end = trailing_newline ? (guint)(n_lines - 1) : (guint)n_lines;
+        while (end > 0 && lines[end - 1][0] == '\0') end--;
+        g_ptr_array_set_size(out_lines, end);
+        if (end > 0 && lines[end - 1][0] != '\0') g_ptr_array_add(out_lines, g_strdup(""));
+        g_ptr_array_add(out_lines, g_strdup(wanted_section));
+        g_ptr_array_add(out_lines, g_strdup_printf("%s = %s", key, value));
+        if (trailing_newline) g_ptr_array_add(out_lines, g_strdup(""));
+    }
+
+    g_ptr_array_add(out_lines, NULL);
+    gchar *new_contents = g_strjoinv("\n", (gchar **)out_lines->pdata);
+    g_file_set_contents(config_file, new_contents, -1, NULL);
+
+    g_free(new_contents);
+    g_ptr_array_free(out_lines, TRUE);
+    g_free(wanted_section);
+    g_strfreev(lines);
+    g_free(contents);
+    g_free(config_file);
+    g_free(config_dir);
 }
 
 // ========================================
@@ -370,6 +508,7 @@ GtkWidget* layout_create_expanded_section(LayoutConfig *config, ExpandedWidgets 
         gtk_widget_set_hexpand(widgets->source_label, TRUE);
         gtk_box_append(GTK_BOX(header), widgets->source_label);
         if (widgets->immersive_view_btn) gtk_box_append(GTK_BOX(header), widgets->immersive_view_btn);
+        if (widgets->settings_btn) gtk_box_append(GTK_BOX(header), widgets->settings_btn);
         gtk_box_append(GTK_BOX(expanded_section), header);
         gtk_box_append(GTK_BOX(expanded_section), widgets->track_title);
         gtk_box_append(GTK_BOX(expanded_section), widgets->artist_label);
@@ -403,6 +542,7 @@ GtkWidget* layout_create_expanded_section(LayoutConfig *config, ExpandedWidgets 
         gtk_widget_set_hexpand(widgets->source_label, TRUE);
         gtk_box_append(GTK_BOX(header), widgets->source_label);
         if (widgets->immersive_view_btn) gtk_box_append(GTK_BOX(header), widgets->immersive_view_btn);
+        if (widgets->settings_btn) gtk_box_append(GTK_BOX(header), widgets->settings_btn);
 
         gtk_box_append(GTK_BOX(info_panel), header);
         gtk_box_append(GTK_BOX(info_panel), widgets->track_title);

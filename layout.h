@@ -28,6 +28,8 @@ typedef struct {
     gint vertical_display_scroll_interval;
     gchar **player_preference;             // NEW - Array of preferred players (e.g., ["spotify", "vlc"])
     gint player_preference_count;          // NEW - Number of preferred players
+    gchar *local_music_command;            // External command used for local playback (e.g., mpg123)
+    gchar *local_music_dir;                // Directory scanned for local music files
 } LayoutConfig;
 
 typedef struct {
@@ -38,11 +40,13 @@ typedef struct {
     GtkWidget *progress_bar;
     GtkWidget *time_remaining;
     GtkWidget *immersive_view_btn;
+    GtkWidget *settings_btn;
 } ExpandedWidgets;
 
 // Config management
 LayoutConfig* layout_load_config(void);
 void layout_free_config(LayoutConfig *config);
+void layout_set_config_value(const gchar *section, const gchar *key, const gchar *value);
 
 // Window setup
 void layout_setup_window_anchors(GtkWindow *window, LayoutConfig *config);
