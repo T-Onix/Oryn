@@ -208,6 +208,7 @@ static void sigrtmin_handler(int sig) { (void)sig; signal_pipe_write(3); }
 static void sigrtmin1_handler(int sig) { (void)sig; signal_pipe_write(4); }
 static void sigrtmin2_handler(int sig) { (void)sig; signal_pipe_write(5); }
 static gboolean start_hidden = FALSE;  // For --start-hidden flag
+static gboolean silent_mode = FALSE;   // For -s / --silent flag
 
 // Delayed reveal for smooth position changes
 static gboolean delayed_reveal_window(gpointer user_data) {
@@ -4932,6 +4933,7 @@ static void print_help(const char *prog) {
         "\n"
         "Options:\n"
         "  --start-hidden    Start hidden (used internally by oryn-toggle)\n"
+        "  -s, --silent      Run silently in the background\n"
         "  -h, --help        Show this help and exit\n"
         "\n"
         "Control commands (oryn-toggle):\n"
@@ -4961,8 +4963,28 @@ int main(int argc, char **argv) {
     for (int i = 1; i < argc; i++) {
         if (strcmp(argv[i], "--start-hidden") == 0) {
             start_hidden = TRUE;
-            g_print("🎬 Starting hidden for smooth transition\n");
+        } else if (strcmp(argv[i], "-s") == 0 || strcmp(argv[i], "--silent") == 0) {
+            silent_mode = TRUE;
         }
+    }
+
+    if (silent_mode) {
+        pid_t pid = fork();
+        if (pid < 0) return 1;
+        if (pid > 0) _exit(0);
+        setsid();
+        signal(SIGHUP, SIG_IGN);
+        int devnull = open("/dev/null", O_RDWR);
+        if (devnull >= 0) {
+            dup2(devnull, STDIN_FILENO);
+            dup2(devnull, STDOUT_FILENO);
+            dup2(devnull, STDERR_FILENO);
+            if (devnull > STDERR_FILENO) close(devnull);
+        }
+    }
+
+    if (start_hidden) {
+        g_print("🎬 Starting hidden for smooth transition\n");
     }
     
     GtkApplication *app = gtk_application_new("com.oryn.app", G_APPLICATION_DEFAULT_FLAGS);

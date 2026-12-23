@@ -167,7 +167,7 @@ That removes the binary, `oryn-toggle`, and `~/.local/share/oryn`. Delete `~/.co
 ## Usage
 
 1. Start a music player that supports MPRIS, such as Spotify, VLC, or MPD with mpDris2.
-2. Run `oryn`.
+2. Run `oryn` (or `oryn -s` to run silently in the background).
 3. Use the dock controls or `oryn-toggle` to control playback and the window.
 
 Common commands:
