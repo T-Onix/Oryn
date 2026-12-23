@@ -321,26 +321,26 @@ Add to `~/.config/niri/config.kdl`:
 ```kdl
 binds {
     // Window controls
-    MOD+SHIFT+M { spawn-sh "oryn-toggle visibility"; }
-    MOD+M { spawn-sh "oryn-toggle expand"; }
+    MOD+SHIFT+M { spawn-sh "$HOME/.local/bin/oryn-toggle visibility"; }
+    MOD+M { spawn-sh "$HOME/.local/bin/oryn-toggle expand"; }
 
     // Media controls
-    MOD+P { spawn-sh "oryn-toggle play"; }
-    MOD+PERIOD { spawn-sh "oryn-toggle next"; }
-    MOD+COMMA { spawn-sh "oryn-toggle prev"; }
+    MOD+P { spawn-sh "$HOME/.local/bin/oryn-toggle play"; }
+    MOD+PERIOD { spawn-sh "$HOME/.local/bin/oryn-toggle next"; }
+    MOD+COMMA { spawn-sh "$HOME/.local/bin/oryn-toggle prev"; }
 
     // Themes
-    MOD+SHIFT+T { spawn-sh "oryn-toggle set-theme rose-pine"; }
+    MOD+SHIFT+T { spawn-sh "$HOME/.local/bin/oryn-toggle set-theme rose-pine"; }
 
     // Position
-    MOD+SHIFT+LEFT { spawn-sh "oryn-toggle set-position left"; }
-    MOD+SHIFT+RIGHT { spawn-sh "oryn-toggle set-position right"; }
-    MOD+SHIFT+UP { spawn-sh "oryn-toggle set-position top"; }
-    MOD+SHIFT+DOWN { spawn-sh "oryn-toggle set-position bottom"; }
+    MOD+SHIFT+LEFT { spawn-sh "$HOME/.local/bin/oryn-toggle set-position left"; }
+    MOD+SHIFT+RIGHT { spawn-sh "$HOME/.local/bin/oryn-toggle set-position right"; }
+    MOD+SHIFT+UP { spawn-sh "$HOME/.local/bin/oryn-toggle set-position top"; }
+    MOD+SHIFT+DOWN { spawn-sh "$HOME/.local/bin/oryn-toggle set-position bottom"; }
 }
 ```
 
-Reload with `niri msg action reload-config`.
+Reload with `niri msg action load-config-file`.
 
 ### Sway
 
@@ -379,8 +379,10 @@ exec-once = oryn
 Niri:
 
 ```kdl
-spawn-at-startup "oryn"
+spawn-sh-at-startup "$HOME/.local/bin/oryn"
 ```
+
+Niri may not include `~/.local/bin` in the startup `PATH`, so use the full path.
 
 Sway:
 
@@ -413,8 +415,8 @@ layerrule = noblur, oryn-notification
 When MPD is the active player, `oryn-toggle next` and `oryn-toggle prev` (and Oryn's on-screen controls) send `next` and `previous` directly to MPD on `127.0.0.1:6600`, falling back to MPRIS for other players. Bind your media keys to Oryn instead of `playerctl`:
 
 ```kdl
-XF86AudioNext allow-when-locked=true { spawn-sh "oryn-toggle next"; }
-XF86AudioPrev allow-when-locked=true { spawn-sh "oryn-toggle prev"; }
+XF86AudioNext allow-when-locked=true { spawn-sh "$HOME/.local/bin/oryn-toggle next"; }
+XF86AudioPrev allow-when-locked=true { spawn-sh "$HOME/.local/bin/oryn-toggle prev"; }
 ```
 
 `oryn-toggle next` and `oryn-toggle prev` work with Spotify, VLC, and other MPRIS players too.
