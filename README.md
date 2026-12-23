@@ -135,11 +135,11 @@ make
 
 mkdir -p ~/.local/bin ~/.local/share/oryn/icons ~/.local/share/oryn/themes ~/.local/share/fonts/oryn
 install -m755 oryn ~/.local/bin/oryn
-install -m755 oryn-toggle.sh ~/.local/bin/oryn-toggle
-install -m644 style.css style-layout.css ~/.local/share/oryn/
-install -m644 icons/*.svg ~/.local/share/oryn/icons/
-install -m644 themes/*.css ~/.local/share/oryn/themes/
-install -m644 fonts/VT323-Regular.ttf ~/.local/share/fonts/oryn/
+install -m755 scripts/oryn-toggle.sh ~/.local/bin/oryn-toggle
+install -m644 assets/css/style.css assets/css/style-layout.css ~/.local/share/oryn/
+install -m644 assets/icons/*.svg ~/.local/share/oryn/icons/
+install -m644 assets/themes/*.css ~/.local/share/oryn/themes/
+install -m644 assets/fonts/VT323-Regular.ttf ~/.local/share/fonts/oryn/
 fc-cache -f ~/.local/share/fonts/oryn
 ```
 
@@ -147,7 +147,7 @@ Then run `oryn`.
 
 ### Try it without installing
 
-You can run Oryn straight from the checkout. It reads the local `icons` and `style.css` files in that case, while still using `~/.config/oryn/config.conf`:
+You can run Oryn straight from the checkout. It reads the local `assets/` files in that case, while still using `~/.config/oryn/config.conf`:
 
 ```bash
 git clone https://github.com/T-Onix/Oryn.git
@@ -156,13 +156,23 @@ make
 ./oryn
 ```
 
+Project layout:
+
+- `src/` - C sources and headers
+- `assets/css/` - base styles and layout CSS
+- `assets/icons/` - button and volume icons
+- `assets/themes/` - built-in theme CSS files
+- `assets/fonts/` - bundled VT323 font
+- `scripts/` - `oryn-toggle` control script
+- `config/` - example `config.conf`
+
 To remove a make install:
 
 ```bash
 make uninstall
 ```
 
-That removes the binary, `oryn-toggle`, and `~/.local/share/oryn`. Delete `~/.config/oryn` and `~/.local/share/fonts/oryn` too if you want a clean removal.
+That removes the binary, `oryn-toggle`, `~/.local/share/oryn`, and `~/.local/share/fonts/oryn`. Delete `~/.config/oryn` too if you want a clean removal.
 
 ## Usage
 
@@ -218,7 +228,7 @@ exclusive_zone = 0
 # Options: on, off
 auto_hide = on
 
-# Optional theme name from themes/ (also written by the settings panel)
+# Optional theme name from the installed themes (also written by the settings panel)
 # theme = mystic-portal
 
 [MusicPlayer]

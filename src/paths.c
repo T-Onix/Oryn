@@ -5,7 +5,7 @@ gchar* get_icon_path(const gchar *icon_name) {
     gchar *path = NULL;
     
     // Try 1: Local directory (for development - running ./oryn)
-    path = g_strdup_printf("icons/%s", icon_name);
+    path = g_strdup_printf("assets/icons/%s", icon_name);
     if (g_file_test(path, G_FILE_TEST_EXISTS)) {
         g_print("Icon found (local): %s\n", path);
         return path;
@@ -30,14 +30,14 @@ gchar* get_icon_path(const gchar *icon_name) {
     
     // Fallback: return local path anyway (will show broken icon)
     g_printerr("Warning: Icon not found: %s\n", icon_name);
-    return g_strdup_printf("icons/%s", icon_name);
+    return g_strdup_printf("assets/icons/%s", icon_name);
 }
 
 gchar* get_style_path(void) {
     gchar *path = NULL;
     
     // Try 1: Local directory
-    path = g_strdup("style.css");
+    path = g_strdup("assets/css/style.css");
     if (g_file_test(path, G_FILE_TEST_EXISTS)) {
         g_print("CSS found (local): %s\n", path);
         return path;
@@ -64,7 +64,7 @@ gchar* get_style_path(void) {
     // Fallback
     g_printerr("Warning: style.css not found in any location\n");
     g_printerr("User data dir: %s\n", g_get_user_data_dir());
-    return g_strdup("style.css");
+    return g_strdup("assets/css/style.css");
 }
 
 void free_path(gchar *path) {

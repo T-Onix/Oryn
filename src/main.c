@@ -3362,7 +3362,7 @@ static GPtrArray* collect_theme_names(void) {
     GPtrArray *names = g_ptr_array_new_with_free_func(g_free);
     GHashTable *seen = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
     gchar *dirs[] = {
-        g_strdup("themes"),
+        g_strdup("assets/themes"),
         g_build_filename(g_get_user_data_dir(), "oryn", "themes", NULL),
         g_strdup("/usr/share/oryn/themes")
     };
@@ -3394,7 +3394,7 @@ static gchar* find_theme_path(const gchar *name) {
     if (!name || !name[0]) return NULL;
     gchar *filename = g_strdup_printf("%s.css", name);
     gchar *candidates[] = {
-        g_build_filename("themes", filename, NULL),
+        g_build_filename("assets/themes", filename, NULL),
         g_build_filename(g_get_user_data_dir(), "oryn", "themes", filename, NULL),
         g_strdup_printf("/usr/share/oryn/themes/%s", filename)
     };
@@ -3414,7 +3414,7 @@ static gchar* find_theme_path(const gchar *name) {
 
 static gchar* find_layout_css_path(void) {
     gchar *candidates[] = {
-        g_strdup("style-layout.css"),
+        g_strdup("assets/css/style-layout.css"),
         g_build_filename(g_get_user_data_dir(), "oryn", "style-layout.css", NULL),
         g_strdup("/usr/share/oryn/style-layout.css")
     };
@@ -4904,17 +4904,19 @@ static void on_shutdown(GtkApplication *app, gpointer user_data) {
 static void print_available_themes(void) {
     GHashTable *seen = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
     gchar *dirs[] = {
+        g_strdup("assets/themes"),
         g_build_filename(g_get_user_data_dir(), "oryn", "themes", NULL),
         g_strdup("/usr/share/oryn/themes")
     };
-    for (int i = 0; i < 2; i++) {
+    for (int i = 0; i < 3; i++) {
         GDir *dir = g_dir_open(dirs[i], 0, NULL);
         if (!dir) continue;
         const gchar *name;
         while ((name = g_dir_read_name(dir)) != NULL) {
             if (!g_str_has_suffix(name, ".css")) continue;
             gchar *theme = g_strndup(name, strlen(name) - 4);
-            if (g_hash_table_add(seen, theme)) {
+            if (!g_hash_table_contains(seen, theme)) {
+                g_hash_table_add(seen, theme);
                 g_print("  %s\n", theme);
             } else {
                 g_free(theme);
@@ -4923,8 +4925,7 @@ static void print_available_themes(void) {
         g_dir_close(dir);
     }
     g_hash_table_destroy(seen);
-    g_free(dirs[0]);
-    g_free(dirs[1]);
+    for (int i = 0; i < 3; i++) g_free(dirs[i]);
 }
 
 static void print_help(const char *prog) {
