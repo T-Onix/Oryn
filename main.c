@@ -1733,12 +1733,10 @@ static gboolean queue_fetch_mpd(GPtrArray *out, gint *current_pos) {
     return TRUE;
 }
 
-static gboolean mpd_play_pos(gint pos) {
+static gboolean mpd_send_simple_command(const gchar *command) {
     GDataInputStream *in = NULL;
     GSocketConnection *conn = mpd_open_connection(&in);
     if (!conn) return FALSE;
-    gchar command[64];
-    snprintf(command, sizeof(command), "play %d\n", pos);
     gboolean ok = FALSE;
     if (mpd_send_command(conn, command)) {
         gchar *line = NULL;
@@ -1752,6 +1750,12 @@ static gboolean mpd_play_pos(gint pos) {
     g_io_stream_close(G_IO_STREAM(conn), NULL, NULL);
     g_object_unref(conn);
     return ok;
+}
+
+static gboolean mpd_play_pos(gint pos) {
+    gchar command[64];
+    snprintf(command, sizeof(command), "play %d\n", pos);
+    return mpd_send_simple_command(command);
 }
 
 static gboolean immersive_queue_refresh_timeout(gpointer user_data) {
@@ -3199,6 +3203,9 @@ static void on_next_clicked(GtkButton *button, gpointer user_data) {
     if (state->vertical_display) {
         vertical_display_notify_skip(state->vertical_display);
     }
+    // MPD directly; mpd-mpris Next blocks while extracting embedded cover art
+    if (state->current_player && strstr(state->current_player, "mpd") &&
+        mpd_send_simple_command("next\n")) return;
     
     g_dbus_proxy_call(state->mpris_proxy, "Next", NULL,
                       G_DBUS_CALL_FLAGS_NONE, -1, NULL, NULL, NULL);
@@ -3219,6 +3226,9 @@ static void on_prev_clicked(GtkButton *button, gpointer user_data) {
     if (state->vertical_display) {
         vertical_display_notify_skip(state->vertical_display);
     }
+    // MPD directly; mpd-mpris Previous blocks while extracting embedded cover art
+    if (state->current_player && strstr(state->current_player, "mpd") &&
+        mpd_send_simple_command("previous\n")) return;
     
     g_dbus_proxy_call(state->mpris_proxy, "Previous", NULL,
                       G_DBUS_CALL_FLAGS_NONE, -1, NULL, NULL, NULL);

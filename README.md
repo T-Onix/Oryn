@@ -28,6 +28,7 @@ Vertical dot-matrix display:
 - Live theme, position, layer, display, and auto-hide changes from the settings panel
 - Dock placement on the top, bottom, left, or right edge
 - Immediate position changes across all four screen edges without restarting
+- Direct MPD next/previous for Oryn controls, avoiding mpd-mpris cover-art stalls
 - MPRIS playback controls, album art, live progress, and track info
 - Local music fallback that plays audio files from a directory with `mpg123` when no MPRIS player is active
 - Built-in settings panel with live theme previews and persistent settings
@@ -404,6 +405,19 @@ layerrule = noblur, oryn-notification
 1. Make sure Oryn is running.
 2. Test the command directly, for example `oryn-toggle set-theme nebula`.
 3. Check that `~/.local/share/oryn/themes/` exists and contains the theme CSS files.
+
+### MPD next/previous is slow or hangs when pressed rapidly
+
+`mpd-mpris` extracts embedded cover art synchronously for every track change. Tracks with large embedded images can make its MPRIS `Next` and `Previous` calls block for seconds, so quickly pressing media keys bound to `playerctl` or `swayosd-client --playerctl` queues up and appears to hang.
+
+When MPD is the active player, `oryn-toggle next` and `oryn-toggle prev` (and Oryn's on-screen controls) send `next` and `previous` directly to MPD on `127.0.0.1:6600`, falling back to MPRIS for other players. Bind your media keys to Oryn instead of `playerctl`:
+
+```kdl
+XF86AudioNext allow-when-locked=true { spawn-sh "oryn-toggle next"; }
+XF86AudioPrev allow-when-locked=true { spawn-sh "oryn-toggle prev"; }
+```
+
+`oryn-toggle next` and `oryn-toggle prev` work with Spotify, VLC, and other MPRIS players too.
 
 ### Other issues
 
