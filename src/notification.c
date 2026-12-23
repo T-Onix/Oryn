@@ -65,6 +65,8 @@ static gboolean animate_slide_out(gpointer user_data) {
 }
 
 NotificationState* notification_init(GtkApplication *app) {
+    if (!gtk_layer_is_supported()) return NULL;
+
     NotificationState *state = g_new0(NotificationState, 1);
     
     // Create window

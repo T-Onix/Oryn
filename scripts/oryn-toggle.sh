@@ -4,30 +4,116 @@
 ACTION="$1"
 ARG="$2"
 
-CONFIG_FILE="$HOME/.config/oryn/config.conf"
-LOG_FILE="/tmp/oryn-toggle.log"
+case "${XDG_DATA_HOME:-}" in
+    /*) DATA_HOME="$XDG_DATA_HOME" ;;
+    *) DATA_HOME="$HOME/.local/share" ;;
+esac
+case "${XDG_CONFIG_HOME:-}" in
+    /*) CONFIG_HOME="$XDG_CONFIG_HOME" ;;
+    *) CONFIG_HOME="$HOME/.config" ;;
+esac
+
+DATA_DIR="$DATA_HOME/oryn"
+CONFIG_FILE="$CONFIG_HOME/oryn/config.conf"
+
+if [ -n "${XDG_RUNTIME_DIR:-}" ] && [ -d "$XDG_RUNTIME_DIR" ] && [ -w "$XDG_RUNTIME_DIR" ]; then
+    LOG_FILE="$XDG_RUNTIME_DIR/oryn-toggle.log"
+else
+    case "${XDG_STATE_HOME:-}" in
+        /*) STATE_HOME="$XDG_STATE_HOME" ;;
+        *) STATE_HOME="$HOME/.local/state" ;;
+    esac
+    LOG_DIR="$STATE_HOME/oryn"
+    if mkdir -p "$LOG_DIR" 2>/dev/null && [ -w "$LOG_DIR" ]; then
+        LOG_FILE="$LOG_DIR/oryn-toggle.log"
+    else
+        LOG_FILE="${TMPDIR:-/tmp}/oryn-toggle-$(id -u).log"
+    fi
+fi
+
+SELF="$0"
+if command -v readlink >/dev/null 2>&1; then
+    RESOLVED=$(readlink -f "$SELF" 2>/dev/null || true)
+    [ -n "$RESOLVED" ] && SELF="$RESOLVED"
+fi
+SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$SELF")" 2>/dev/null && pwd)
+SCRIPT_SHARE=""
+SCRIPT_ASSETS=""
+if [ -n "$SCRIPT_DIR" ]; then
+    if [ -d "$SCRIPT_DIR/../share/oryn" ]; then
+        SCRIPT_SHARE=$(CDPATH= cd -- "$SCRIPT_DIR/../share/oryn" 2>/dev/null && pwd)
+    fi
+    if [ -d "$SCRIPT_DIR/../assets" ]; then
+        SCRIPT_ASSETS=$(CDPATH= cd -- "$SCRIPT_DIR/../assets" 2>/dev/null && pwd)
+    fi
+fi
 
 if [ -z "$ACTION" ]; then
     echo "Usage: oryn-toggle {visibility|expand|play|next|prev|set-position|set-theme}"
     exit 1
 fi
 
+get_data_dirs() {
+    printf '%s\n' "$DATA_DIR"
+    [ -n "$SCRIPT_SHARE" ] && printf '%s\n' "$SCRIPT_SHARE"
+    [ -n "$SCRIPT_ASSETS" ] && printf '%s\n' "$SCRIPT_ASSETS"
+    printf '%s\n' "/usr/local/share/oryn"
+    printf '%s\n' "/usr/share/oryn"
+}
+
+list_themes() {
+    local dir file
+    while IFS= read -r dir; do
+        [ -d "$dir/themes" ] || continue
+        for file in "$dir/themes"/*.css; do
+            [ -f "$file" ] || continue
+            basename "$file" .css
+        done
+    done < <(get_data_dirs) | sort -u
+}
+
+find_theme_file() {
+    local name="$1" dir
+    while IFS= read -r dir; do
+        if [ -f "$dir/themes/$name.css" ]; then
+            printf '%s\n' "$dir/themes/$name.css"
+            return 0
+        fi
+    done < <(get_data_dirs)
+    return 1
+}
+
+find_layout_file() {
+    local dir
+    while IFS= read -r dir; do
+        if [ -f "$dir/style-layout.css" ]; then
+            printf '%s\n' "$dir/style-layout.css"
+            return 0
+        fi
+        if [ -f "$dir/css/style-layout.css" ]; then
+            printf '%s\n' "$dir/css/style-layout.css"
+            return 0
+        fi
+    done < <(get_data_dirs)
+    return 1
+}
+
 # Function to update config file
 update_config() {
     local key="$1"
     local value="$2"
-    
+
     if [ ! -f "$CONFIG_FILE" ]; then
         echo "Error: Config file not found at $CONFIG_FILE"
         exit 1
     fi
-    
-    # Update the config file
+
     sed -i "s/^$key = .*/$key = $value/" "$CONFIG_FILE"
 }
 
 set_theme_config() {
     local theme="$1"
+    [ -f "$CONFIG_FILE" ] || return 0
     if grep -Eq '^[[:space:]]*theme[[:space:]]*=' "$CONFIG_FILE"; then
         sed -i "s/^[[:space:]]*theme[[:space:]]*=.*/theme = $theme/" "$CONFIG_FILE"
     else
@@ -37,7 +123,83 @@ set_theme_config() {
 
 # Function to get oryn PID (not this script)
 get_oryn_pid() {
-    pgrep -x oryn-bin 2>/dev/null | head -n 1 || pgrep -x oryn 2>/dev/null | head -n 1
+    local uid pid="" commfile comm p
+    uid=$(id -u)
+    if command -v pgrep >/dev/null 2>&1; then
+        pid=$(pgrep -x -u "$uid" oryn 2>/dev/null | head -n 1)
+        [ -n "$pid" ] || pid=$(pgrep -x -u "$uid" oryn-bin 2>/dev/null | head -n 1)
+    fi
+    if [ -z "$pid" ] && command -v pidof >/dev/null 2>&1; then
+        for p in $(pidof oryn 2>/dev/null); do
+            [ -O "/proc/$p" ] || continue
+            pid="$p"
+            break
+        done
+    fi
+    if [ -z "$pid" ]; then
+        for commfile in /proc/[0-9]*/comm; do
+            [ -r "$commfile" ] && [ -O "$commfile" ] || continue
+            read -r comm < "$commfile" 2>/dev/null || continue
+            case "$comm" in
+                oryn|oryn-bin)
+                    p=${commfile#/proc/}
+                    pid=${p%/comm}
+                    break
+                    ;;
+            esac
+        done
+    fi
+    [ -n "$pid" ] && printf '%s\n' "$pid"
+}
+
+resolve_oryn_bin() {
+    local pid="${1:-}" exe cmd candidate
+    if [ -n "$pid" ] && [ -r "/proc/$pid/exe" ] && command -v readlink >/dev/null 2>&1; then
+        exe=$(readlink "/proc/$pid/exe" 2>/dev/null || true)
+        case "$exe" in
+            *" (deleted)") exe="" ;;
+        esac
+        if [ -n "$exe" ] && [ -x "$exe" ]; then
+            printf '%s\n' "$exe"
+            return 0
+        fi
+    fi
+    cmd=$(command -v oryn 2>/dev/null || true)
+    if [ -n "$cmd" ] && [ -x "$cmd" ]; then
+        printf '%s\n' "$cmd"
+        return 0
+    fi
+    for candidate in \
+        "$HOME/.local/bin/oryn" \
+        "$SCRIPT_DIR/oryn" \
+        "/usr/local/bin/oryn" \
+        "/usr/bin/oryn" \
+        "/bin/oryn"; do
+        if [ -n "$candidate" ] && [ -x "$candidate" ]; then
+            printf '%s\n' "$candidate"
+            return 0
+        fi
+    done
+    return 1
+}
+
+restart_running_oryn() {
+    local pid="$1" bin="$2" success_msg="$3" fail_msg="$4"
+    kill -TERM "$pid" 2>/dev/null || true
+    sleep 0.3
+    echo "Using binary: $bin" >> "$LOG_FILE"
+    "$bin" --start-hidden >> "$LOG_FILE" 2>&1 &
+    sleep 0.3
+    if [ -n "$(get_oryn_pid)" ]; then
+        echo "✅ $success_msg"
+    else
+        echo "⚠️  $fail_msg"
+        echo "   Check log: $LOG_FILE"
+        if [ -f "$LOG_FILE" ]; then
+            echo "   Last error:"
+            tail -n 5 "$LOG_FILE" | sed 's/^/   /'
+        fi
+    fi
 }
 
 # Handle set-theme (change colors with slide animation)
@@ -45,129 +207,79 @@ if [ "$ACTION" = "set-theme" ]; then
     if [ "$ARG" = "--help" ] || [ "$ARG" = "-h" ]; then
         echo "Usage: oryn-toggle set-theme <theme-name>"
         echo "Available themes:"
-        {
-            ls -1 "$HOME/.local/share/oryn/themes/" 2>/dev/null
-            ls -1 "/usr/share/oryn/themes/" 2>/dev/null
-        } | sed 's/\.css$//' | sort -u | sed 's/^/   /'
+        list_themes | sed 's/^/   /'
         exit 0
     fi
     if [ -z "$ARG" ]; then
         echo "Usage: oryn-toggle set-theme <theme-name>"
         echo "Available themes:"
-        # List from both locations
-        if [ -d "$HOME/.local/share/oryn/themes" ]; then
-            ls -1 "$HOME/.local/share/oryn/themes/" 2>/dev/null | sed 's/.css$//' | sed 's/^/   /'
-        fi
-        if [ -d "/usr/share/oryn/themes" ]; then
-            ls -1 "/usr/share/oryn/themes/" 2>/dev/null | sed 's/.css$//' | sed 's/^/   /'
-        fi
+        list_themes | sed 's/^/   /'
         exit 1
     fi
-    
-    STYLE_FILE="$HOME/.local/share/oryn/style.css"
-    LAYOUT_FILE_USER="$HOME/.local/share/oryn/style-layout.css"
-    LAYOUT_FILE_SYSTEM="/usr/share/oryn/style-layout.css"
-    
-    # Check user themes first, then system themes
-    THEME_FILE=""
-    if [ -f "$HOME/.local/share/oryn/themes/$ARG.css" ]; then
-        THEME_FILE="$HOME/.local/share/oryn/themes/$ARG.css"
-    elif [ -f "/usr/share/oryn/themes/$ARG.css" ]; then
-        THEME_FILE="/usr/share/oryn/themes/$ARG.css"
-    fi
-    
-    # Check if theme exists
+    case "$ARG" in
+        */*|.*|*..*)
+            echo "❌ Invalid theme name: $ARG"
+            exit 1
+            ;;
+    esac
+
+    STYLE_FILE="$DATA_DIR/style.css"
+
+    THEME_FILE=$(find_theme_file "$ARG") || THEME_FILE=""
     if [ -z "$THEME_FILE" ]; then
         echo "❌ Theme not found: $ARG"
         echo ""
         echo "Available themes:"
-        echo "  User themes (~/.local/share/oryn/themes/):"
-        if [ -d "$HOME/.local/share/oryn/themes" ]; then
-            ls -1 "$HOME/.local/share/oryn/themes/" 2>/dev/null | sed 's/.css$//' | sed 's/^/    /'
-        else
-            echo "    (none - create custom themes here!)"
-        fi
-        echo ""
-        echo "  System themes (/usr/share/oryn/themes/):"
-        if [ -d "/usr/share/oryn/themes" ]; then
-            ls -1 "/usr/share/oryn/themes/" 2>/dev/null | sed 's/.css$//' | sed 's/^/    /'
-        else
-            echo "    (none)"
-        fi
+        list_themes | sed 's/^/    /'
         exit 1
     fi
-    
-    # Find layout file (prefer user, fallback to system)
-    LAYOUT_FILE=""
-    if [ -f "$LAYOUT_FILE_USER" ]; then
-        LAYOUT_FILE="$LAYOUT_FILE_USER"
-    elif [ -f "$LAYOUT_FILE_SYSTEM" ]; then
-        LAYOUT_FILE="$LAYOUT_FILE_SYSTEM"
-    else
+
+    LAYOUT_FILE=$(find_layout_file) || LAYOUT_FILE=""
+    if [ -z "$LAYOUT_FILE" ]; then
         echo "❌ Error: style-layout.css not found"
         exit 1
     fi
-    
-    # Ensure style.css location exists (for AUR users)
-    mkdir -p "$HOME/.local/share/oryn"
-    
+
+    mkdir -p "$DATA_DIR"
+
     # Check if oryn is running
     ORYN_PID=$(get_oryn_pid)
-    
+
     if [ -n "$ORYN_PID" ]; then
+        ORYN_BIN=$(resolve_oryn_bin "$ORYN_PID") || ORYN_BIN=""
+        if [ -z "$ORYN_BIN" ]; then
+            echo "❌ Error: Could not find oryn binary"
+            exit 1
+        fi
+
         echo "Changing theme to: $ARG"
-        
+
         # 1. Hide current instance
-        kill -SIGUSR1 "$ORYN_PID" 2>/dev/null
-        
+        kill -SIGUSR1 "$ORYN_PID" 2>/dev/null || true
+
         # 2. Wait for slide-out animation
         sleep 0.4
-        
+
         # 3. Concatenate theme + layout into user's style.css and persist choice
-        cat "$THEME_FILE" "$LAYOUT_FILE" > "$STYLE_FILE"
+        if ! cat "$THEME_FILE" "$LAYOUT_FILE" > "$STYLE_FILE"; then
+            echo "❌ Error: Could not write $STYLE_FILE"
+            exit 1
+        fi
         set_theme_config "$ARG"
-        
-        # 4. Kill current instance
-        kill -TERM "$ORYN_PID" 2>/dev/null
-        
-        # 5. Wait for process to fully exit
-        sleep 0.3
-        
-        # 6. Find oryn binary
-        ORYN_BIN=$(which oryn 2>/dev/null)
-        
-        if [ -z "$ORYN_BIN" ]; then
-            # Try common locations
-            if [ -x "$HOME/.local/bin/oryn" ]; then
-                ORYN_BIN="$HOME/.local/bin/oryn"
-            elif [ -x "/usr/bin/oryn" ]; then
-                ORYN_BIN="/usr/bin/oryn"
-            else
-                echo "❌ Error: Could not find oryn binary"
-                exit 1
-            fi
-        fi
-        
-        # 7. Restart oryn with --start-hidden (will slide in with new theme)
-        "$ORYN_BIN" --start-hidden >> "$LOG_FILE" 2>&1 &
-        
-        # Give it a moment to start
-        sleep 0.3
-        
-        # Verify it started
-        if [ -n "$(get_oryn_pid)" ]; then
-            echo "✅ Theme changed to: $ARG"
-        else
-            echo "⚠️  Theme updated but oryn failed to restart"
-            echo "   Check log: $LOG_FILE"
-        fi
+
+        # 4. Restart with --start-hidden (will slide in with new theme)
+        restart_running_oryn "$ORYN_PID" "$ORYN_BIN" \
+            "Theme changed to: $ARG" "Theme updated but oryn failed to restart"
     else
         # Just update theme if not running
-        cat "$THEME_FILE" "$LAYOUT_FILE" > "$STYLE_FILE"
+        if ! cat "$THEME_FILE" "$LAYOUT_FILE" > "$STYLE_FILE"; then
+            echo "❌ Error: Could not write $STYLE_FILE"
+            exit 1
+        fi
         set_theme_config "$ARG"
         echo "✅ Theme updated. Start oryn to see changes."
     fi
-    
+
     exit 0
 fi
 
@@ -177,7 +289,7 @@ if [ "$ACTION" = "set-position" ]; then
         echo "Usage: oryn-toggle set-position {left|right|top|bottom}"
         exit 1
     fi
-    
+
     # Validate position
     case "$ARG" in
         left|right|top|bottom)
@@ -188,73 +300,43 @@ if [ "$ACTION" = "set-position" ]; then
             exit 1
             ;;
     esac
-    
+
+    if [ ! -f "$CONFIG_FILE" ]; then
+        echo "Error: Config file not found at $CONFIG_FILE"
+        exit 1
+    fi
+
     # Check if oryn is running
     ORYN_PID=$(get_oryn_pid)
-    
+
     if [ -n "$ORYN_PID" ]; then
+        ORYN_BIN=$(resolve_oryn_bin "$ORYN_PID") || ORYN_BIN=""
+        if [ -z "$ORYN_BIN" ]; then
+            echo "❌ Error: Could not find oryn binary"
+            echo "   Check that oryn is installed"
+            exit 1
+        fi
+
         echo "Changing position to: $ARG"
-        
+
         # 1. Hide current instance
-        kill -SIGUSR1 "$ORYN_PID" 2>/dev/null
-        
+        kill -SIGUSR1 "$ORYN_PID" 2>/dev/null || true
+
         # 2. Wait for slide-out animation
         sleep 0.4
-        
+
         # 3. Update config
         update_config "edge" "$ARG"
-        
-        # 4. Kill current instance
-        kill -TERM "$ORYN_PID" 2>/dev/null
-        
-        # 5. Wait for process to fully exit
-        sleep 0.3
-        
-        # 6. Find oryn binary
-        ORYN_BIN=$(which oryn 2>/dev/null)
-        
-        if [ -z "$ORYN_BIN" ]; then
-            # Try common locations
-            if [ -x "$HOME/.local/bin/oryn" ]; then
-                ORYN_BIN="$HOME/.local/bin/oryn"
-            elif [ -x "/usr/bin/oryn" ]; then
-                ORYN_BIN="/usr/bin/oryn"
-            else
-                echo "❌ Error: Could not find oryn binary"
-                echo "   Check that oryn is installed"
-                exit 1
-            fi
-        fi
-        
-        echo "Using binary: $ORYN_BIN" > "$LOG_FILE"
-        
-        # 7. Restart oryn with --start-hidden
-        # Try different methods
-        
-        # Method 1: Simple background with full path
-        "$ORYN_BIN" --start-hidden >> "$LOG_FILE" 2>&1 &
-        RESTART_PID=$!
-        
-        # Give it a moment to start
-        sleep 0.3
-        
-        # Verify it started
-        if [ -n "$(get_oryn_pid)" ]; then
-            echo "✅ Position changed to: $ARG"
-        else
-            echo "⚠️  Config updated but oryn failed to restart"
-            echo "   Check log: $LOG_FILE"
-            if [ -f "$LOG_FILE" ]; then
-                echo "   Last error:"
-                tail -n 5 "$LOG_FILE" | sed 's/^/   /'
-            fi
-        fi
+
+        # 4. Restart with --start-hidden
+        restart_running_oryn "$ORYN_PID" "$ORYN_BIN" \
+            "Position changed to: $ARG" "Config updated but oryn failed to restart"
     else
         # Just update config if not running
         update_config "edge" "$ARG"
         echo "✅ Config updated. Start oryn to see changes."
     fi
-    
+
     exit 0
 fi
 

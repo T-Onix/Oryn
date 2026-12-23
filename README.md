@@ -2,7 +2,7 @@
 
 Oryn is a music control dock for Wayland desktops. It sits on any edge of your screen, connects to MPRIS-compatible players such as Spotify, VLC, and MPD, and shows album art, track details, and playback controls. When you leave it idle, it can turn into an audio visualizer or a retro dot-matrix display.
 
-It was built and tested on Niri, and works on other Wayland compositors that support GTK4 and wlr-layer-shell, including Hyprland, Sway, river, and Wayfire.
+It was built and tested on Niri and works on any Wayland compositor that supports GTK4 and wlr-layer-shell, including Hyprland, Sway, river, Wayfire, and labwc. Because Oryn is a layer-shell dock, it exits with a clear message on X11 and on Wayland compositors without layer-shell support (such as GNOME).
 
 ## Screenshots
 
@@ -90,20 +90,22 @@ Oryn needs GTK4, gtk4-layer-shell, GLib, GdkPixbuf, and PulseAudio development f
 Arch Linux and Manjaro:
 
 ```bash
-sudo pacman -S base-devel gtk4 gtk4-layer-shell pulseaudio glib-networking
+sudo pacman -S base-devel gtk4 gtk4-layer-shell pulseaudio glib-networking librsvg fontconfig
 ```
 
 Ubuntu and Debian:
 
 ```bash
-sudo apt install build-essential pkg-config libgtk-4-dev gtk4-layer-shell libpulse-dev libglib2.0-dev libgdk-pixbuf-2.0-dev glib-networking
+sudo apt install build-essential pkg-config libgtk-4-dev libgtk4-layer-shell-dev libpulse-dev libglib2.0-dev libgdk-pixbuf-2.0-dev glib-networking librsvg2-common fontconfig
 ```
 
 Fedora:
 
 ```bash
-sudo dnf install gcc make pkgconf-pkg-config gtk4-devel gtk4-layer-shell-devel pulseaudio-libs-devel glib2-devel gdk-pixbuf2-devel glib-networking
+sudo dnf install gcc make pkgconf-pkg-config gtk4-devel gtk4-layer-shell-devel pulseaudio-libs-devel glib2-devel gdk-pixbuf2-devel glib-networking librsvg2 fontconfig
 ```
+
+`mpg123` is optional and only needed if you use local music playback when no MPRIS player is running.
 
 ### Install from source with make
 
@@ -114,7 +116,7 @@ make
 make install
 ```
 
-`make install` copies the binary to `~/.local/bin/oryn` and the control script to `~/.local/bin/oryn-toggle`. It installs the styles, icons, and themes to `~/.local/share/oryn`, installs the font to `~/.local/share/fonts/oryn`, then runs `fc-cache`.
+`make install` defaults to `PREFIX=~/.local`: it copies the binary to `~/.local/bin/oryn` and the control script to `~/.local/bin/oryn-toggle`, installs the styles, icons, and themes to `~/.local/share/oryn`, installs the font to `~/.local/share/fonts/oryn`, then runs `fc-cache` when available. Use `make install PREFIX=/usr/local` or another prefix for a different install location; Oryn finds resources relative to the installed executable, then checks `$XDG_DATA_HOME/oryn`, `/usr/local/share/oryn`, and `/usr/share/oryn`.
 
 Make sure `~/.local/bin` is in your `PATH`, then start Oryn:
 
@@ -122,7 +124,7 @@ Make sure `~/.local/bin` is in your `PATH`, then start Oryn:
 oryn
 ```
 
-Oryn creates `~/.config/oryn/config.conf` on first run.
+Oryn creates `$XDG_CONFIG_HOME/oryn/config.conf` (default `~/.config/oryn/config.conf`) on first run. Resource lookup uses `$XDG_DATA_HOME/oryn` (default `~/.local/share/oryn`) for user themes and icon/CSS overrides. `oryn-toggle` follows the same XDG directories and also checks resource directories relative to the script and executable.
 
 ### Manual install
 
@@ -267,7 +269,7 @@ All settings, including theme, edge, layer, display options, and auto-hide, can 
 
 ### Custom themes
 
-Themes are plain CSS files that set the variables in `:root` and the visualizer and dot-matrix colors. To make your own:
+Themes are plain CSS files that set the variables in `:root` and the visualizer and dot-matrix colors. Built-in themes are in [`assets/themes/`](assets/themes/), and user themes override them in `${XDG_DATA_HOME:-$HOME/.local/share}/oryn/themes/`. To make your own:
 
 ```bash
 mkdir -p ~/.local/share/oryn/themes
@@ -280,7 +282,7 @@ Edit `~/.local/share/oryn/themes/my-theme.css`, then apply it:
 oryn-toggle set-theme my-theme
 ```
 
-User themes in `~/.local/share/oryn/themes/` take priority over system themes in `/usr/share/oryn/themes/`.
+User themes in `~/.local/share/oryn/themes/` (or `$XDG_DATA_HOME/oryn/themes/` if set) take priority over built-in, `/usr/local/share/oryn/themes/`, and `/usr/share/oryn/themes/` themes.
 
 ### Theme variables
 
@@ -296,6 +298,8 @@ The main variables are:
 The easiest way to start is to copy an existing theme and change its colors.
 
 ## Keybinds
+
+If your compositor does not include `~/.local/bin` in its command `PATH`, use the full path to `oryn-toggle` in keybinds and startup commands.
 
 ### Hyprland
 
@@ -402,6 +406,10 @@ exec oryn
 
 ## Troubleshooting
 
+### Oryn exits with a wlr-layer-shell message
+
+Oryn needs a Wayland session whose compositor implements `wlr-layer-shell` (Niri, Hyprland, Sway, river, Wayfire, labwc, and similar). Layer-shell docks cannot run on X11 or on Wayland compositors without that protocol, such as GNOME.
+
 ### Black box around Oryn in Hyprland
 
 Add this to `hyprland.conf`:
@@ -416,7 +424,8 @@ layerrule = noblur, oryn-notification
 
 1. Make sure Oryn is running.
 2. Test the command directly, for example `oryn-toggle set-theme nebula`.
-3. Check that `~/.local/share/oryn/themes/` exists and contains the theme CSS files.
+3. Check that the themes exist in `~/.local/share/oryn/themes/`, `$XDG_DATA_HOME/oryn/themes/`, your install prefix's `share/oryn/themes/`, or `/usr/share/oryn/themes/`.
+4. If `oryn-toggle` restarts Oryn, check the log at `$XDG_RUNTIME_DIR/oryn-toggle.log` (or `$XDG_STATE_HOME/oryn/oryn-toggle.log`).
 
 ### MPD next/previous is slow or hangs when pressed rapidly
 
@@ -455,6 +464,16 @@ Local install paths:
 - Themes: `~/.local/share/oryn/themes/`
 - CSS: `~/.local/share/oryn/style.css`
 - Config: `~/.config/oryn/config.conf`
+
+Resources are searched in this order:
+
+1. `$XDG_DATA_HOME/oryn/` (default `~/.local/share/oryn/`)
+2. `assets/` next to the executable or in the current checkout directory
+3. `<install-prefix>/share/oryn/` relative to the executable
+4. `/usr/local/share/oryn/`
+5. `/usr/share/oryn/`
+
+`$XDG_CONFIG_HOME` and `$XDG_DATA_HOME` are honored when set to absolute paths. `oryn-toggle` uses `$XDG_RUNTIME_DIR` for its log when available.
 
 ## Contributing
 

@@ -13,7 +13,7 @@ These palettes are included as individual files in [`assets/themes/`](assets/the
 | [Gruvbox](assets/themes/gruvbox.css) | Warm retro dark palette with orange, yellow, green, and aqua accents |
 | [Everforest](assets/themes/everforest.css) | Calm forest green with warm cream text and earthy accents |
 
-The older themes below include their full CSS for reference. The files in `assets/themes/` are the active source for every built-in theme.
+The older themes below include their full CSS for reference. The files in `assets/themes/` are the active source for every built-in theme. User themes in `${XDG_DATA_HOME:-$HOME/.local/share}/oryn/themes/` override built-in themes with the same name.
 
 ## Noir-esque 
 <img width="657" height="369" alt="image" src="https://github.com/user-attachments/assets/4ad8b0c0-b399-4ff8-bb44-6d2a79815779" />

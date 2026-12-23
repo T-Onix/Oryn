@@ -209,6 +209,7 @@ static void sigrtmin1_handler(int sig) { (void)sig; signal_pipe_write(4); }
 static void sigrtmin2_handler(int sig) { (void)sig; signal_pipe_write(5); }
 static gboolean start_hidden = FALSE;  // For --start-hidden flag
 static gboolean silent_mode = FALSE;   // For -s / --silent flag
+static gboolean startup_failed = FALSE;
 
 // Delayed reveal for smooth position changes
 static gboolean delayed_reveal_window(gpointer user_data) {
@@ -463,8 +464,17 @@ static void set_capture_mode(AppState *state, gboolean enabled) {
         GdkDisplay *display = gtk_widget_get_display(state->window);
         GdkSurface *surface = gtk_native_get_surface(GTK_NATIVE(state->window));
         GdkMonitor *monitor = surface ? gdk_display_get_monitor_at_surface(display, surface) : NULL;
+        GdkMonitor *fallback_monitor = NULL;
+        if (!monitor) {
+            GListModel *monitors = gdk_display_get_monitors(display);
+            if (monitors && g_list_model_get_n_items(monitors) > 0) {
+                fallback_monitor = g_list_model_get_item(monitors, 0);
+                monitor = fallback_monitor;
+            }
+        }
         GdkRectangle geom = {0};
         if (monitor) gdk_monitor_get_geometry(monitor, &geom);
+        if (fallback_monitor) g_object_unref(fallback_monitor);
         gtk_window_set_resizable(window, TRUE);
         if (geom.width > 0 && geom.height > 0) {
             gtk_window_set_default_size(window, geom.width, geom.height);
@@ -3361,14 +3371,10 @@ static gint compare_theme_names(gconstpointer a, gconstpointer b) {
 static GPtrArray* collect_theme_names(void) {
     GPtrArray *names = g_ptr_array_new_with_free_func(g_free);
     GHashTable *seen = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
-    gchar *dirs[] = {
-        g_strdup("assets/themes"),
-        g_build_filename(g_get_user_data_dir(), "oryn", "themes", NULL),
-        g_strdup("/usr/share/oryn/themes")
-    };
+    GPtrArray *dirs = get_theme_dirs();
 
-    for (int i = 0; i < 3; i++) {
-        GDir *dir = g_dir_open(dirs[i], 0, NULL);
+    for (guint i = 0; i < dirs->len; i++) {
+        GDir *dir = g_dir_open(g_ptr_array_index(dirs, i), 0, NULL);
         if (!dir) continue;
         const gchar *entry;
         while ((entry = g_dir_read_name(dir)) != NULL) {
@@ -3385,54 +3391,15 @@ static GPtrArray* collect_theme_names(void) {
     }
 
     g_hash_table_destroy(seen);
-    for (int i = 0; i < 3; i++) g_free(dirs[i]);
+    g_ptr_array_free(dirs, TRUE);
     g_ptr_array_sort(names, compare_theme_names);
     return names;
 }
 
-static gchar* find_theme_path(const gchar *name) {
-    if (!name || !name[0]) return NULL;
-    gchar *filename = g_strdup_printf("%s.css", name);
-    gchar *candidates[] = {
-        g_build_filename("assets/themes", filename, NULL),
-        g_build_filename(g_get_user_data_dir(), "oryn", "themes", filename, NULL),
-        g_strdup_printf("/usr/share/oryn/themes/%s", filename)
-    };
-
-    gchar *found = NULL;
-    for (int i = 0; i < 3; i++) {
-        if (g_file_test(candidates[i], G_FILE_TEST_EXISTS)) {
-            found = g_strdup(candidates[i]);
-            break;
-        }
-    }
-
-    for (int i = 0; i < 3; i++) g_free(candidates[i]);
-    g_free(filename);
-    return found;
-}
-
-static gchar* find_layout_css_path(void) {
-    gchar *candidates[] = {
-        g_strdup("assets/css/style-layout.css"),
-        g_build_filename(g_get_user_data_dir(), "oryn", "style-layout.css", NULL),
-        g_strdup("/usr/share/oryn/style-layout.css")
-    };
-    gchar *found = NULL;
-    for (int i = 0; i < 3; i++) {
-        if (g_file_test(candidates[i], G_FILE_TEST_EXISTS)) {
-            found = g_strdup(candidates[i]);
-            break;
-        }
-    }
-    for (int i = 0; i < 3; i++) g_free(candidates[i]);
-    return found;
-}
-
 static gboolean compose_theme_css(const gchar *theme_name, gchar **out_css) {
     if (!theme_name || !out_css) return FALSE;
-    gchar *theme_path = find_theme_path(theme_name);
-    gchar *layout_path = find_layout_css_path();
+    gchar *theme_path = get_theme_path(theme_name);
+    gchar *layout_path = get_layout_css_path();
     if (!theme_path || !layout_path) {
         g_free(theme_path);
         g_free(layout_path);
@@ -3478,7 +3445,7 @@ static gchar* detect_theme_name(const gchar *css) {
     gchar *found = NULL;
     for (guint i = 0; i < names->len; i++) {
         const gchar *name = g_ptr_array_index(names, i);
-        gchar *path = find_theme_path(name);
+        gchar *path = get_theme_path(name);
         gchar *theme_css = NULL;
         if (path && g_file_get_contents(path, &theme_css, NULL, NULL) &&
             g_str_has_prefix(css, theme_css)) {
@@ -3973,7 +3940,7 @@ static void on_theme_card_clicked(GtkButton *button, gpointer user_data) {
 }
 
 static GtkWidget* settings_theme_card_new(AppState *state, const gchar *name) {
-    gchar *path = find_theme_path(name);
+    gchar *path = get_theme_path(name);
     gchar *css = NULL;
     if (path) g_file_get_contents(path, &css, NULL, NULL);
 
@@ -4390,6 +4357,14 @@ static gboolean delayed_revealer_reveal(gpointer user_data) {
 
 
 static void activate(GtkApplication *app, gpointer user_data) {
+    if (!gtk_layer_is_supported()) {
+        g_printerr("Oryn needs a Wayland compositor with wlr-layer-shell support "
+                   "(Niri, Hyprland, Sway, river, Wayfire, labwc, and similar).\n");
+        startup_failed = TRUE;
+        g_application_quit(G_APPLICATION(app));
+        return;
+    }
+
     AppState *state = g_new0(AppState, 1);
     state->app = app;
     state->is_playing = FALSE;
@@ -4902,30 +4877,10 @@ static void on_shutdown(GtkApplication *app, gpointer user_data) {
 
 
 static void print_available_themes(void) {
-    GHashTable *seen = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
-    gchar *dirs[] = {
-        g_strdup("assets/themes"),
-        g_build_filename(g_get_user_data_dir(), "oryn", "themes", NULL),
-        g_strdup("/usr/share/oryn/themes")
-    };
-    for (int i = 0; i < 3; i++) {
-        GDir *dir = g_dir_open(dirs[i], 0, NULL);
-        if (!dir) continue;
-        const gchar *name;
-        while ((name = g_dir_read_name(dir)) != NULL) {
-            if (!g_str_has_suffix(name, ".css")) continue;
-            gchar *theme = g_strndup(name, strlen(name) - 4);
-            if (!g_hash_table_contains(seen, theme)) {
-                g_hash_table_add(seen, theme);
-                g_print("  %s\n", theme);
-            } else {
-                g_free(theme);
-            }
-        }
-        g_dir_close(dir);
-    }
-    g_hash_table_destroy(seen);
-    for (int i = 0; i < 3; i++) g_free(dirs[i]);
+    GPtrArray *names = collect_theme_names();
+    for (guint i = 0; i < names->len; i++)
+        g_print("  %s\n", (const gchar *)g_ptr_array_index(names, i));
+    g_ptr_array_free(names, TRUE);
 }
 
 static void print_help(const char *prog) {
@@ -4999,5 +4954,5 @@ int main(int argc, char **argv) {
     // Don't pass argc/argv to GTK - it doesn't understand our custom --start-hidden flag
     int status = g_application_run(G_APPLICATION(app), 0, NULL);
     g_object_unref(app);
-    return status;
+    return startup_failed ? 1 : status;
 }
