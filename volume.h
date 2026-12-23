@@ -20,6 +20,7 @@ typedef struct {
 
 // Initialize volume control
 VolumeState* volume_init(GDBusProxy *mpris_proxy, gboolean is_vertical);
+void volume_apply_orientation(VolumeState *state, gboolean is_vertical);
 
 // Show volume control with animation
 void volume_show(VolumeState *state);

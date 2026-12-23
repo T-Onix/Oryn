@@ -20,6 +20,7 @@
 #define AUTO_HIDE_DELAY_SECONDS 10
 
 typedef struct {
+    GtkApplication *app;
     GtkWidget *window;
     GtkWidget *window_revealer;
     GtkWidget *window_overlay;
@@ -55,6 +56,9 @@ typedef struct {
     gchar *pending_artist;
     gchar *pending_art_url;
     GtkWidget *control_bar_container;
+    GtkWidget *control_widget;
+    GtkWidget *main_container;
+    GtkWidget *expanded_section;
     GtkWidget *prev_btn;
     GtkWidget *play_btn;
     GtkWidget *next_btn;
@@ -123,6 +127,7 @@ typedef struct {
 
     // Settings panel
     gboolean is_settings_open;
+    GtkWidget *settings_btn;
     GtkWidget *settings_revealer;
     GtkWidget *settings_panel;
     GtkWidget *settings_theme_flow;
@@ -582,8 +587,6 @@ static void on_auto_hide_sensor_motion(GtkEventControllerMotion *controller, gdo
 }
 
 static void create_auto_hide_sensor(GtkApplication *app, AppState *state) {
-    if (!state->layout->auto_hide) return;
-
     GtkWidget *sensor = gtk_application_window_new(app);
     state->auto_hide_sensor = sensor;
     gtk_window_set_decorated(GTK_WINDOW(sensor), FALSE);
@@ -622,6 +625,285 @@ static void create_auto_hide_sensor(GtkApplication *app, AppState *state) {
     gtk_widget_set_visible(sensor, FALSE);
 }
 
+// =============================================================================
+// LIVE LAYOUT CHANGES
+// =============================================================================
+
+static GtkWidget* create_ghost_overlay(AppState *state) {
+    GtkOrientation orientation = state->layout->is_vertical ? GTK_ORIENTATION_VERTICAL : GTK_ORIENTATION_HORIZONTAL;
+    GtkWidget *ghost_box = gtk_box_new(orientation, 8);
+    state->ghost_overlay = ghost_box;
+    gtk_widget_add_css_class(ghost_box, "control-bar");
+    gtk_widget_set_halign(ghost_box, GTK_ALIGN_CENTER);
+    gtk_widget_set_valign(ghost_box, GTK_ALIGN_CENTER);
+    gtk_widget_set_can_target(ghost_box, FALSE);
+
+    state->ghost_prev_btn = gtk_button_new();
+    state->ghost_play_btn = gtk_button_new();
+    state->ghost_next_btn = gtk_button_new();
+    state->ghost_expand_btn = gtk_button_new();
+
+    GtkWidget *ghost_buttons[] = {
+        state->ghost_prev_btn, state->ghost_play_btn,
+        state->ghost_next_btn, state->ghost_expand_btn
+    };
+    const gchar *ghost_icons[] = {
+        "previous.svg", "play.svg", "next.svg",
+        layout_get_expand_icon(state->layout, FALSE)
+    };
+    for (int i = 0; i < 4; i++) {
+        gtk_widget_add_css_class(ghost_buttons[i], "control-button");
+        gtk_widget_set_size_request(ghost_buttons[i], 44, 44);
+        gtk_widget_set_can_target(ghost_buttons[i], FALSE);
+        gchar *icon_path = get_icon_path(ghost_icons[i]);
+        GtkWidget *icon = gtk_image_new_from_file(icon_path);
+        free_path(icon_path);
+        gtk_image_set_pixel_size(GTK_IMAGE(icon), 20);
+        gtk_button_set_child(GTK_BUTTON(ghost_buttons[i]), icon);
+        gtk_box_append(GTK_BOX(ghost_box), ghost_buttons[i]);
+    }
+    gtk_widget_set_visible(ghost_box, FALSE);
+    return ghost_box;
+}
+
+static void build_control_widget(AppState *state, GtkWidget *control_bar) {
+    LayoutConfig *cfg = state->layout;
+    state->visualizer = NULL;
+    state->vertical_display = NULL;
+
+    if (cfg->is_vertical) {
+        if (cfg->vertical_display_enabled) state->vertical_display = vertical_display_init();
+    } else if (cfg->visualizer_enabled) {
+        state->visualizer = visualizer_init();
+    }
+
+    GtkWidget *display_container = NULL;
+    if (state->vertical_display) display_container = state->vertical_display->container;
+    else if (state->visualizer) display_container = state->visualizer->container;
+
+    if (!display_container) {
+        state->ghost_overlay = NULL;
+        state->ghost_prev_btn = NULL;
+        state->ghost_play_btn = NULL;
+        state->ghost_next_btn = NULL;
+        state->ghost_expand_btn = NULL;
+        state->control_widget = control_bar;
+        return;
+    }
+
+    GtkWidget *overlay = gtk_overlay_new();
+    gtk_overlay_set_child(GTK_OVERLAY(overlay), control_bar);
+    gtk_widget_set_can_target(display_container, FALSE);
+    gtk_overlay_add_overlay(GTK_OVERLAY(overlay), display_container);
+    gtk_widget_set_visible(display_container, TRUE);
+    gtk_widget_set_opacity(display_container, 0.0);
+    if (state->visualizer) state->visualizer->fade_opacity = 0.0;
+
+    GtkWidget *ghost_box = create_ghost_overlay(state);
+    gtk_overlay_add_overlay(GTK_OVERLAY(overlay), ghost_box);
+    state->control_widget = overlay;
+}
+
+static void apply_expanded_with_volume_layout(AppState *state) {
+    GtkWidget *box = state->expanded_with_volume;
+    GtkWidget *expanded_section = state->expanded_section;
+    GtkWidget *volume_revealer = state->volume->revealer;
+    if (!box || !expanded_section || !volume_revealer) return;
+
+    g_object_ref(expanded_section);
+    g_object_ref(volume_revealer);
+    if (gtk_widget_get_parent(expanded_section))
+        gtk_widget_unparent(expanded_section);
+    if (gtk_widget_get_parent(volume_revealer))
+        gtk_widget_unparent(volume_revealer);
+
+    if (state->layout->is_vertical) {
+        gtk_orientable_set_orientation(GTK_ORIENTABLE(box), GTK_ORIENTATION_VERTICAL);
+        gtk_box_set_spacing(GTK_BOX(box), 0);
+        gtk_box_append(GTK_BOX(box), volume_revealer);
+        gtk_box_append(GTK_BOX(box), expanded_section);
+        gtk_widget_set_size_request(box, -1, 160);
+        gtk_widget_set_vexpand(expanded_section, TRUE);
+        gtk_widget_set_vexpand(volume_revealer, FALSE);
+    } else {
+        gtk_orientable_set_orientation(GTK_ORIENTABLE(box), GTK_ORIENTATION_HORIZONTAL);
+        gtk_box_set_spacing(GTK_BOX(box), 8);
+        gtk_box_append(GTK_BOX(box), expanded_section);
+        gtk_box_append(GTK_BOX(box), volume_revealer);
+        gtk_widget_set_size_request(box, -1, -1);
+        gtk_widget_set_vexpand(expanded_section, FALSE);
+        gtk_widget_set_vexpand(volume_revealer, FALSE);
+    }
+    g_object_unref(volume_revealer);
+    g_object_unref(expanded_section);
+}
+
+static void apply_layout_tree(AppState *state) {
+    LayoutConfig *cfg = state->layout;
+    ExpandedWidgets widgets = {
+        .album_cover = state->album_cover,
+        .source_label = state->source_label,
+        .track_title = state->title_marquee,
+        .artist_label = state->artist_label,
+        .progress_bar = state->progress_bar,
+        .time_remaining = state->time_remaining,
+        .immersive_view_btn = state->immersive_view_btn,
+        .settings_btn = state->settings_btn
+    };
+
+    layout_apply_control_bar(cfg, state->control_bar_container);
+    layout_apply_expanded_section(cfg, state->expanded_section, &widgets);
+    apply_expanded_with_volume_layout(state);
+    volume_apply_orientation(state->volume, cfg->is_vertical);
+
+    GtkRevealerTransitionType internal_transition = layout_get_transition_type(cfg);
+    if (state->revealer) gtk_revealer_set_transition_type(GTK_REVEALER(state->revealer), internal_transition);
+    if (state->immersive_revealer)
+        gtk_revealer_set_transition_type(GTK_REVEALER(state->immersive_revealer), internal_transition);
+    if (state->settings_revealer)
+        gtk_revealer_set_transition_type(GTK_REVEALER(state->settings_revealer), internal_transition);
+
+    layout_apply_main_container(cfg, state->main_container, state->control_widget,
+                                state->revealer, state->immersive_revealer);
+
+    if (state->expand_icon) {
+        gchar *icon_path = get_icon_path(layout_get_expand_icon(cfg, state->is_expanded));
+        gtk_image_set_from_file(GTK_IMAGE(state->expand_icon), icon_path);
+        free_path(icon_path);
+    }
+    if (state->ghost_overlay) sync_ghost_button_icons(state);
+}
+
+static void rebuild_control_area(AppState *state) {
+    GtkWidget *control_bar = state->control_bar_container;
+    GtkWidget *old_control = state->control_widget;
+
+    g_object_ref(control_bar);
+    if (gtk_widget_get_parent(control_bar))
+        gtk_widget_unparent(control_bar);
+    if (old_control && old_control != control_bar && gtk_widget_get_parent(old_control))
+        gtk_widget_unparent(old_control);
+
+    if (state->visualizer) {
+        visualizer_cleanup(state->visualizer);
+        state->visualizer = NULL;
+    }
+    if (state->vertical_display) {
+        vertical_display_cleanup(state->vertical_display);
+        state->vertical_display = NULL;
+    }
+    state->ghost_overlay = NULL;
+    state->ghost_prev_btn = NULL;
+    state->ghost_play_btn = NULL;
+    state->ghost_next_btn = NULL;
+    state->ghost_expand_btn = NULL;
+    state->control_widget = NULL;
+
+    build_control_widget(state, control_bar);
+    apply_layout_tree(state);
+    g_object_unref(control_bar);
+}
+
+static void apply_window_layout_config(AppState *state) {
+    LayoutConfig *cfg = state->layout;
+    GtkWindow *window = GTK_WINDOW(state->window);
+    GtkWidget *content = state->window_revealer;
+
+    if (state->capture_active) {
+        gtk_widget_set_margin_start(content, cfg->edge == EDGE_LEFT ? cfg->margin : 0);
+        gtk_widget_set_margin_end(content, cfg->edge == EDGE_RIGHT ? cfg->margin : 0);
+        gtk_widget_set_margin_top(content, cfg->edge == EDGE_TOP ? cfg->margin : 0);
+        gtk_widget_set_margin_bottom(content, cfg->edge == EDGE_BOTTOM ? cfg->margin : 0);
+    } else {
+        gtk_window_set_resizable(window, FALSE);
+        gtk_layer_set_exclusive_zone(window, cfg->exclusive_zone);
+        layout_setup_window_anchors(window, cfg);
+        gtk_widget_set_margin_start(content, 0);
+        gtk_widget_set_margin_end(content, 0);
+        gtk_widget_set_margin_top(content, 0);
+        gtk_widget_set_margin_bottom(content, 0);
+        gtk_window_set_default_size(window,
+            cfg->is_vertical ? 70 : -1,
+            cfg->is_vertical ? -1 : 60);
+    }
+
+    gtk_revealer_set_transition_type(GTK_REVEALER(state->window_revealer),
+                                     layout_get_edge_transition_type(cfg));
+    if (cfg->edge == EDGE_RIGHT) {
+        gtk_widget_set_halign(state->window_revealer, GTK_ALIGN_END);
+        gtk_widget_set_valign(state->window_revealer, GTK_ALIGN_CENTER);
+    } else if (cfg->edge == EDGE_LEFT) {
+        gtk_widget_set_halign(state->window_revealer, GTK_ALIGN_START);
+        gtk_widget_set_valign(state->window_revealer, GTK_ALIGN_CENTER);
+    } else if (cfg->edge == EDGE_TOP) {
+        gtk_widget_set_halign(state->window_revealer, GTK_ALIGN_CENTER);
+        gtk_widget_set_valign(state->window_revealer, GTK_ALIGN_START);
+    } else {
+        gtk_widget_set_halign(state->window_revealer, GTK_ALIGN_CENTER);
+        gtk_widget_set_valign(state->window_revealer, GTK_ALIGN_END);
+    }
+}
+
+static void apply_sensor_layout(AppState *state) {
+    GtkWidget *sensor = state->auto_hide_sensor;
+    if (!sensor) return;
+    GtkWindow *sw = GTK_WINDOW(sensor);
+    layout_setup_window_anchors(sw, state->layout);
+    gtk_layer_set_margin(sw, GTK_LAYER_SHELL_EDGE_LEFT, 0);
+    gtk_layer_set_margin(sw, GTK_LAYER_SHELL_EDGE_RIGHT, 0);
+    gtk_layer_set_margin(sw, GTK_LAYER_SHELL_EDGE_TOP, 0);
+    gtk_layer_set_margin(sw, GTK_LAYER_SHELL_EDGE_BOTTOM, 0);
+    if (state->layout->is_vertical) {
+        gtk_window_set_default_size(sw, 80, 280);
+    } else {
+        gtk_window_set_default_size(sw, 320, 80);
+    }
+    if (state->auto_hidden && state->is_visible && state->layout->auto_hide) {
+        if (!gtk_widget_get_visible(sensor)) show_auto_hide_sensor(state);
+    } else {
+        hide_auto_hide_sensor(state);
+    }
+}
+
+static void cancel_layout_motion_state(AppState *state) {
+    if (state->morph_tick_id > 0 && state->control_bar_container) {
+        gtk_widget_remove_tick_callback(state->control_bar_container, state->morph_tick_id);
+        state->morph_tick_id = 0;
+    }
+    if (state->morph_timer > 0) {
+        g_source_remove(state->morph_timer);
+        state->morph_timer = 0;
+    }
+    if (state->idle_timer > 0) {
+        g_source_remove(state->idle_timer);
+        state->idle_timer = 0;
+    }
+    state->is_idle_mode = FALSE;
+    state->button_fade_opacity = 1.0;
+    GtkWidget *buttons[] = {state->prev_btn, state->play_btn, state->next_btn, state->expand_btn};
+    for (gsize i = 0; i < G_N_ELEMENTS(buttons); i++) {
+        if (!buttons[i]) continue;
+        gtk_widget_set_visible(buttons[i], TRUE);
+        gtk_widget_set_opacity(buttons[i], 1.0);
+    }
+}
+
+static void refresh_live_layout(AppState *state, gboolean rebuild_control) {
+    if (!state || !state->layout || !state->window) return;
+    cancel_layout_motion_state(state);
+    if (state->auto_hide_timer > 0) {
+        g_source_remove(state->auto_hide_timer);
+        state->auto_hide_timer = 0;
+    }
+    if (rebuild_control) rebuild_control_area(state);
+    else apply_layout_tree(state);
+    apply_window_layout_config(state);
+    apply_sensor_layout(state);
+    reset_idle_timer(state);
+    reset_auto_hide_timer(state);
+    gtk_widget_queue_resize(state->window);
+}
+
 // FIXED: Smooth contract animation callback
 static void on_revealer_transition_done(GObject *revealer_obj, GParamSpec *pspec, gpointer user_data) {
     AppState *state = (AppState *)user_data;
@@ -630,8 +912,10 @@ static void on_revealer_transition_done(GObject *revealer_obj, GParamSpec *pspec
             gtk_widget_queue_resize(state->window);
             return;
         }
-        if (!state->is_expanded && !state->is_immersive_view && !state->is_settings_open)
+        if (!state->is_expanded && !state->is_immersive_view && !state->is_settings_open) {
             set_capture_mode(state, FALSE);
+            reset_auto_hide_timer(state);
+        }
         // SMOOTH CONTRACT ANIMATION: Set proper control bar size after transition
         if (state->layout->is_vertical) {
             gtk_window_set_default_size(GTK_WINDOW(state->window), -1, 60);
@@ -3356,7 +3640,9 @@ static void settings_apply_bool(AppState *state, SettingKind kind, gboolean valu
                     g_source_remove(state->auto_hide_timer);
                     state->auto_hide_timer = 0;
                 }
-            } else if (state->auto_hide_sensor) {
+                if (state->auto_hidden) auto_hide_reveal_dock(state);
+                else hide_auto_hide_sensor(state);
+            } else {
                 reset_auto_hide_timer(state);
             }
             break;
@@ -3508,14 +3794,11 @@ static void on_settings_switch_notify(GObject *obj, GParamSpec *pspec, gpointer 
     layout_set_config_value(binding->section, binding->key,
         binding->kind == SETTING_AUTO_HIDE ? (value ? "on" : "off") : (value ? "true" : "false"));
 
-    if (binding->kind == SETTING_AUTO_HIDE && value && !state->auto_hide_sensor)
-        settings_set_status(state, "Saved · restart to enable auto-hide");
-    else if (binding->kind == SETTING_VIS_ENABLED && value && !state->visualizer)
-        settings_set_status(state, "Saved · restart to enable the visualizer");
-    else if (binding->kind == SETTING_VERT_ENABLED && value && !state->vertical_display)
-        settings_set_status(state, "Saved · restart to enable vertical display");
-    else
-        settings_set_status(state, "Saved");
+    if ((binding->kind == SETTING_VIS_ENABLED && !state->layout->is_vertical) ||
+        (binding->kind == SETTING_VERT_ENABLED && state->layout->is_vertical)) {
+        refresh_live_layout(state, TRUE);
+    }
+    settings_set_status(state, "Saved");
 }
 
 static void on_settings_spin_changed(GtkSpinButton *spin, gpointer user_data) {
@@ -3543,12 +3826,32 @@ static void on_settings_dropdown_notify(GObject *obj, GParamSpec *pspec, gpointe
 
     if (binding->kind == SETTING_EDGE) {
         const gchar *value = selected < 4 ? edges[selected] : "right";
+        ScreenEdge edge = selected == 0 ? EDGE_RIGHT :
+                          selected == 1 ? EDGE_LEFT :
+                          selected == 2 ? EDGE_TOP : EDGE_BOTTOM;
         layout_set_config_value(binding->section, binding->key, value);
-        settings_set_status(state, "Saved · restart Oryn to change position");
+        if (state->layout->edge != edge) {
+            gboolean orientation_changed =
+                ((edge == EDGE_LEFT || edge == EDGE_RIGHT) != state->layout->is_vertical);
+            state->layout->edge = edge;
+            state->layout->is_vertical = (edge == EDGE_LEFT || edge == EDGE_RIGHT);
+            refresh_live_layout(state, orientation_changed);
+        }
+        settings_set_status(state, "Saved");
     } else if (binding->kind == SETTING_LAYER) {
+        GtkLayerShellLayer layer = selected == 0 ? GTK_LAYER_SHELL_LAYER_BACKGROUND :
+                                   selected == 1 ? GTK_LAYER_SHELL_LAYER_BOTTOM :
+                                   selected == 2 ? GTK_LAYER_SHELL_LAYER_TOP :
+                                                   GTK_LAYER_SHELL_LAYER_OVERLAY;
         layout_set_config_value(binding->section, binding->key,
             selected < 4 ? layers[selected] : "overlay");
-        settings_set_status(state, "Saved · restart Oryn to change layer");
+        if (state->layout->layer != layer) {
+            state->layout->layer = layer;
+            gtk_layer_set_layer(GTK_WINDOW(state->window), layer);
+            if (state->auto_hide_sensor)
+                gtk_layer_set_layer(GTK_WINDOW(state->auto_hide_sensor), layer);
+        }
+        settings_set_status(state, "Saved");
     }
 }
 
@@ -3921,7 +4224,7 @@ static GtkWidget* settings_panel_create(AppState *state) {
     gtk_box_append(GTK_BOX(dock_card),
         settings_field_new("Expand shortcut", exp_key_entry));
 
-    GtkWidget *position_hint = gtk_label_new("Position and layer changes take effect after Oryn restarts.");
+    GtkWidget *position_hint = gtk_label_new("Position, layer, and display changes apply immediately.");
     gtk_widget_add_css_class(position_hint, "settings-hint");
     gtk_label_set_xalign(GTK_LABEL(position_hint), 0.0);
     gtk_label_set_wrap(GTK_LABEL(position_hint), TRUE);
@@ -4077,6 +4380,7 @@ static gboolean delayed_revealer_reveal(gpointer user_data) {
 
 static void activate(GtkApplication *app, gpointer user_data) {
     AppState *state = g_new0(AppState, 1);
+    state->app = app;
     state->is_playing = FALSE;
     state->is_expanded = FALSE;
     state->is_visible = TRUE;
@@ -4190,6 +4494,7 @@ static void activate(GtkApplication *app, gpointer user_data) {
     gtk_image_set_pixel_size(GTK_IMAGE(settings_icon), 14);
     gtk_button_set_child(GTK_BUTTON(settings_btn), settings_icon);
     g_signal_connect(settings_btn, "clicked", G_CALLBACK(on_settings_clicked), state);
+    state->settings_btn = settings_btn;
 
     ExpandedWidgets expanded_widgets = {
         .album_cover = album_cover, .source_label = source_label,
@@ -4199,6 +4504,7 @@ static void activate(GtkApplication *app, gpointer user_data) {
         .settings_btn = settings_btn
     };
     GtkWidget *expanded_section = layout_create_expanded_section(state->layout, &expanded_widgets);
+    state->expanded_section = expanded_section;
 
     GtkWidget *immersive_revealer = immersive_view_create(state);
 
@@ -4290,178 +4596,15 @@ static void activate(GtkApplication *app, gpointer user_data) {
     // ========================================
     // CONTROL BAR + VISUALIZER SETUP
     // ========================================
-    GtkWidget *final_control_widget;  // What goes into main_container
-    
-if (state->layout->is_vertical) {
-    // Vertical: Create vertical display if enabled
-    if (state->layout->vertical_display_enabled) {
-        state->vertical_display = vertical_display_init();
-    } else {
-        state->vertical_display = NULL;
-    }
-    state->visualizer = NULL;
-    
-    GtkWidget *control_bar = layout_create_control_bar(state->layout, 
+    GtkWidget *control_bar = layout_create_control_bar(state->layout,
         &prev_btn, &play_btn, &next_btn, &expand_btn);
-    
     state->control_bar_container = control_bar;
-    
-    if (state->vertical_display) {
-        // Create overlay: control bar as base, vertical display on top
-        GtkWidget *overlay = gtk_overlay_new();
-        gtk_overlay_set_child(GTK_OVERLAY(overlay), control_bar);
-        
-        // Vertical display must pass through clicks
-        gtk_widget_set_can_target(state->vertical_display->container, FALSE);
-        
-        gtk_overlay_add_overlay(GTK_OVERLAY(overlay), state->vertical_display->container);
-        
-        // Start hidden and transparent
-        gtk_widget_set_visible(state->vertical_display->container, TRUE);
-        gtk_widget_set_opacity(state->vertical_display->container, 0.0);
-        
-        // GHOST BUTTON OVERLAY for vertical mode (same as horizontal)
-        GtkWidget *ghost_box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 8);
-        state->ghost_overlay = ghost_box;
-        gtk_widget_add_css_class(ghost_box, "control-bar");
-        gtk_widget_set_halign(ghost_box, GTK_ALIGN_CENTER);
-        gtk_widget_set_valign(ghost_box, GTK_ALIGN_CENTER);
-        gtk_widget_set_can_target(ghost_box, FALSE);
-        
-        // Create ghost buttons
-        state->ghost_prev_btn = gtk_button_new();
-        state->ghost_play_btn = gtk_button_new();
-        state->ghost_next_btn = gtk_button_new();
-        state->ghost_expand_btn = gtk_button_new();
-        
-        GtkWidget *ghost_buttons[] = {
-            state->ghost_prev_btn,
-            state->ghost_play_btn,
-            state->ghost_next_btn,
-            state->ghost_expand_btn
-        };
-        
-        const gchar *ghost_icons[] = {
-            "previous.svg", "play.svg", "next.svg",
-            layout_get_expand_icon(state->layout, FALSE)
-        };
-        
-        for (int i = 0; i < 4; i++) {
-            gtk_widget_add_css_class(ghost_buttons[i], "control-button");
-            gtk_widget_set_size_request(ghost_buttons[i], 44, 44);
-            gtk_widget_set_can_target(ghost_buttons[i], FALSE);
-            
-            gchar *icon_path = get_icon_path(ghost_icons[i]);
-            GtkWidget *icon = gtk_image_new_from_file(icon_path);
-            free_path(icon_path);
-            gtk_image_set_pixel_size(GTK_IMAGE(icon), 20);
-            gtk_button_set_child(GTK_BUTTON(ghost_buttons[i]), icon);
-            
-            gtk_box_append(GTK_BOX(ghost_box), ghost_buttons[i]);
-        }
-        
-        gtk_widget_set_visible(ghost_box, FALSE);
-        gtk_overlay_add_overlay(GTK_OVERLAY(overlay), ghost_box);
-        
-        g_print("✓ Ghost button overlay created for vertical mode\n");
-        
-        final_control_widget = overlay;
-    } else {
-        state->ghost_overlay = NULL;
-        final_control_widget = control_bar;
-      }
-    
-}  else {
-        // Horizontal: Create visualizer if enabled, otherwise just buttons
-        if (state->layout->visualizer_enabled) {
-            state->visualizer = visualizer_init();
-        } else {
-            state->visualizer = NULL;
-        }
-        
-        // Create control bar
-        GtkWidget *control_bar = layout_create_control_bar(state->layout, 
-            &prev_btn, &play_btn, &next_btn, &expand_btn);
-        
-        // CRITICAL: Store reference to the ACTUAL control bar for resizing
-        state->control_bar_container = control_bar;
-        
-        if (state->visualizer) {
-            // Create overlay: control bar as base, visualizer on top
-            GtkWidget *overlay = gtk_overlay_new();
-            gtk_overlay_set_child(GTK_OVERLAY(overlay), control_bar);
-            
-            // CRITICAL: Visualizer must pass through clicks to buttons below
-            gtk_widget_set_can_target(state->visualizer->container, FALSE);
-            
-            gtk_overlay_add_overlay(GTK_OVERLAY(overlay), state->visualizer->container);
-            
-            // Visualizer starts hidden and fully transparent
-            gtk_widget_set_visible(state->visualizer->container, TRUE);
-            gtk_widget_set_opacity(state->visualizer->container, 0.0);
-            state->visualizer->fade_opacity = 0.0;  // Start at 0
-            
-            // GHOST BUTTON OVERLAY: Purely visual fade effect during morph
-            // This overlay sits on top of everything and fades while real buttons pop in/out
-            GtkWidget *ghost_box = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
-            state->ghost_overlay = ghost_box;
-            gtk_widget_add_css_class(ghost_box, "control-bar");
-            gtk_widget_set_halign(ghost_box, GTK_ALIGN_CENTER);
-            gtk_widget_set_valign(ghost_box, GTK_ALIGN_CENTER);
-            gtk_widget_set_can_target(ghost_box, FALSE);  // Pass through clicks
-            
-            // Create ghost buttons (visual copies)
-            state->ghost_prev_btn = gtk_button_new();
-            state->ghost_play_btn = gtk_button_new();
-            state->ghost_next_btn = gtk_button_new();
-            state->ghost_expand_btn = gtk_button_new();
-            
-            GtkWidget *ghost_buttons[] = {
-                state->ghost_prev_btn,
-                state->ghost_play_btn,
-                state->ghost_next_btn,
-                state->ghost_expand_btn
-            };
-            
-            const gchar *ghost_icons[] = {
-                "previous.svg", "play.svg", "next.svg",
-                layout_get_expand_icon(state->layout, FALSE)
-            };
-            
-            for (int i = 0; i < 4; i++) {
-                gtk_widget_add_css_class(ghost_buttons[i], "control-button");
-                gtk_widget_set_size_request(ghost_buttons[i], 44, 44);
-                gtk_widget_set_can_target(ghost_buttons[i], FALSE);  // Not clickable
-                
-                gchar *icon_path = get_icon_path(ghost_icons[i]);
-                GtkWidget *icon = gtk_image_new_from_file(icon_path);
-                free_path(icon_path);
-                gtk_image_set_pixel_size(GTK_IMAGE(icon), 20);
-                gtk_button_set_child(GTK_BUTTON(ghost_buttons[i]), icon);
-                
-                gtk_box_append(GTK_BOX(ghost_box), ghost_buttons[i]);
-            }
-            
-            // Start hidden
-            gtk_widget_set_visible(ghost_box, FALSE);
-            
-            // Add ghost overlay on top
-            gtk_overlay_add_overlay(GTK_OVERLAY(overlay), ghost_box);
-            
-            g_print("✓ Ghost button overlay created\n");
-            
-            // Use overlay as the widget that goes into main_container
-            final_control_widget = overlay;
-        } else {
-            // No visualizer - just use control bar directly
-            state->ghost_overlay = NULL;  // No morph animation without visualizer
-            final_control_widget = control_bar;
-        }
-    }
-    
+    build_control_widget(state, control_bar);
+
     // Create main container
-    GtkWidget *main_container = layout_create_main_container(state->layout, 
-        final_control_widget, revealer, immersive_revealer);
+    GtkWidget *main_container = layout_create_main_container(state->layout,
+        state->control_widget, revealer, immersive_revealer);
+    state->main_container = main_container;
 
     GtkEventController *key_controller = gtk_event_controller_key_new();
     gtk_event_controller_set_propagation_phase(key_controller, GTK_PHASE_CAPTURE);
@@ -4474,16 +4617,8 @@ if (state->layout->is_vertical) {
     GtkWidget *window_revealer = gtk_revealer_new();
     state->window_revealer = window_revealer;
     
-    GtkRevealerTransitionType window_transition;
-    if (state->layout->edge == EDGE_RIGHT) {
-        window_transition = GTK_REVEALER_TRANSITION_TYPE_SLIDE_LEFT;
-    } else if (state->layout->edge == EDGE_LEFT) {
-        window_transition = GTK_REVEALER_TRANSITION_TYPE_SLIDE_RIGHT;
-    } else if (state->layout->edge == EDGE_TOP) {
-        window_transition = GTK_REVEALER_TRANSITION_TYPE_SLIDE_DOWN;
-    } else {
-        window_transition = GTK_REVEALER_TRANSITION_TYPE_SLIDE_UP;
-    }
+    GtkRevealerTransitionType window_transition =
+        layout_get_edge_transition_type(state->layout);
     gtk_revealer_set_transition_type(GTK_REVEALER(window_revealer), window_transition);
     gtk_revealer_set_transition_duration(GTK_REVEALER(window_revealer), 300);
     gtk_revealer_set_child(GTK_REVEALER(window_revealer), main_container);
@@ -4580,17 +4715,9 @@ if (state->layout->is_vertical) {
 
     create_auto_hide_sensor(app, state);
 
-    if (state->layout->is_vertical && state->vertical_display) {
-        GtkEventController *motion_controller = gtk_event_controller_motion_new();
-        g_signal_connect(motion_controller, "motion", G_CALLBACK(on_mouse_motion), state);
-        gtk_widget_add_controller(state->control_bar_container, motion_controller);
-        g_print("✓ Mouse motion detector attached to vertical control bar\n");
-    } else if (!state->layout->is_vertical && state->visualizer) {
-        GtkEventController *motion_controller = gtk_event_controller_motion_new();
-        g_signal_connect(motion_controller, "motion", G_CALLBACK(on_mouse_motion), state);
-        gtk_widget_add_controller(state->control_bar_container, motion_controller);
-        g_print("✓ Mouse motion detector attached to horizontal control bar\n");
-    }
+    GtkEventController *motion_controller = gtk_event_controller_motion_new();
+    g_signal_connect(motion_controller, "motion", G_CALLBACK(on_mouse_motion), state);
+    gtk_widget_add_controller(state->control_bar_container, motion_controller);
 
 
     global_state = state;

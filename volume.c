@@ -88,6 +88,25 @@ static void on_volume_changed(GtkRange *range, gpointer user_data) {
     reset_hide_timer(state);
 }
 
+void volume_apply_orientation(VolumeState *state, gboolean is_vertical) {
+    if (!state) return;
+    gtk_orientable_set_orientation(GTK_ORIENTABLE(state->container),
+        is_vertical ? GTK_ORIENTATION_HORIZONTAL : GTK_ORIENTATION_VERTICAL);
+    gtk_orientable_set_orientation(GTK_ORIENTABLE(state->slider),
+        is_vertical ? GTK_ORIENTATION_HORIZONTAL : GTK_ORIENTATION_VERTICAL);
+    if (is_vertical) {
+        gtk_widget_set_size_request(state->slider, 120, 24);
+        gtk_range_set_inverted(GTK_RANGE(state->slider), FALSE);
+    } else {
+        gtk_widget_set_size_request(state->slider, 24, 100);
+        gtk_range_set_inverted(GTK_RANGE(state->slider), TRUE);
+    }
+    gtk_revealer_set_transition_type(GTK_REVEALER(state->revealer),
+        is_vertical ? GTK_REVEALER_TRANSITION_TYPE_SLIDE_UP :
+                      GTK_REVEALER_TRANSITION_TYPE_SLIDE_LEFT);
+    gtk_widget_queue_resize(state->container);
+}
+
 VolumeState* volume_init(GDBusProxy *mpris_proxy, gboolean is_vertical) {
     VolumeState *state = g_new0(VolumeState, 1);
     state->mpris_proxy = mpris_proxy;
@@ -100,8 +119,7 @@ VolumeState* volume_init(GDBusProxy *mpris_proxy, gboolean is_vertical) {
     state->current_volume = volume_get_current(state);
     
     // Main container
-    GtkOrientation orientation = is_vertical ? GTK_ORIENTATION_HORIZONTAL : GTK_ORIENTATION_VERTICAL;
-    GtkWidget *container = gtk_box_new(orientation, 8);
+    GtkWidget *container = gtk_box_new(GTK_ORIENTATION_VERTICAL, 8);
     state->container = container;
     gtk_widget_add_css_class(container, "volume-container");
     gtk_widget_set_halign(container, GTK_ALIGN_CENTER);
@@ -122,22 +140,11 @@ VolumeState* volume_init(GDBusProxy *mpris_proxy, gboolean is_vertical) {
     gtk_widget_add_css_class(icon, "volume-icon");
     
     // Volume slider
-    GtkWidget *slider = gtk_scale_new_with_range(
-        is_vertical ? GTK_ORIENTATION_HORIZONTAL : GTK_ORIENTATION_VERTICAL,
-        0.0, 1.0, 0.01  // 1% increments for smoother control
-    );
+    GtkWidget *slider = gtk_scale_new_with_range(GTK_ORIENTATION_VERTICAL, 0.0, 1.0, 0.01);
     state->slider = slider;
     gtk_widget_add_css_class(slider, "volume-slider");
     gtk_scale_set_draw_value(GTK_SCALE(slider), FALSE);
     gtk_range_set_value(GTK_RANGE(slider), state->current_volume);
-    
-    if (is_vertical) {
-        gtk_widget_set_size_request(slider, 120, 24);
-    } else {
-        gtk_widget_set_size_request(slider, 24, 100);
-        gtk_range_set_inverted(GTK_RANGE(slider), TRUE);  // Top = high volume
-    }
-    
     g_signal_connect(slider, "value-changed", G_CALLBACK(on_volume_changed), state);
     
     // Percentage label
@@ -155,12 +162,10 @@ VolumeState* volume_init(GDBusProxy *mpris_proxy, gboolean is_vertical) {
     // Wrap in revealer for animation
     GtkWidget *revealer = gtk_revealer_new();
     state->revealer = revealer;
-    gtk_revealer_set_transition_type(GTK_REVEALER(revealer),
-        is_vertical ? GTK_REVEALER_TRANSITION_TYPE_SLIDE_UP :
-                      GTK_REVEALER_TRANSITION_TYPE_SLIDE_LEFT);
     gtk_revealer_set_transition_duration(GTK_REVEALER(revealer), 250);
     gtk_revealer_set_child(GTK_REVEALER(revealer), container);
     gtk_revealer_set_reveal_child(GTK_REVEALER(revealer), FALSE);
+    volume_apply_orientation(state, is_vertical);
     
     return state;
 }

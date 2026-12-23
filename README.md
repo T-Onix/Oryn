@@ -24,10 +24,10 @@ Vertical dot-matrix display:
 
 ## Features
 
-- 17 built-in themes, including Catppuccin Mocha, Rosé Pine, and Tokyo Night
-- Live theme switching from the settings panel or `oryn-toggle`
+- 21 built-in themes, including Catppuccin Mocha, Rosé Pine, Tokyo Night, Nord, Dracula, Gruvbox, and Everforest
+- Live theme, position, layer, display, and auto-hide changes from the settings panel
 - Dock placement on the top, bottom, left, or right edge
-- Dynamic position switching without restarting by hand
+- Immediate position changes across all four screen edges without restarting
 - MPRIS playback controls, album art, live progress, and track info
 - Local music fallback that plays audio files from a directory with `mpg123` when no MPRIS player is active
 - Built-in settings panel with live theme previews and persistent settings
@@ -66,6 +66,10 @@ Theme names can be picked in the settings panel or passed to `oryn-toggle set-th
 | `catppuccin-mocha` | Soft pastel dark theme with blue, cyan, and mauve accents |
 | `rose-pine` | Muted dark theme with rose, iris, and foam accents |
 | `tokyo-night` | Deep blue night theme with blue, cyan, and purple accents |
+| `nord` | Arctic blue-grey palette with frost and aurora accents |
+| `dracula` | Dark purple-grey palette with pink, cyan, and green accents |
+| `gruvbox` | Warm retro dark palette with orange, yellow, and aqua accents |
+| `everforest` | Calm forest green palette with warm cream and earthy accents |
 
 ```bash
 oryn --help                              # see every installed theme
@@ -74,7 +78,7 @@ oryn-toggle set-theme rose-pine
 oryn-toggle set-theme tokyo-night
 ```
 
-Theme changes restart Oryn with a slide animation. You can preview the original theme screenshots in [THEMES.md](THEMES.md).
+Switching themes from the settings panel applies immediately with a live preview. `oryn-toggle set-theme` restarts Oryn with a slide animation to apply the change. You can preview the themes in [THEMES.md](THEMES.md).
 
 ## Installation
 
@@ -183,7 +187,7 @@ Fully supported: Spotify desktop, VLC, and other MPRIS2 players such as Rhythmbo
 
 Local fallback: if no MPRIS player is active, Oryn plays audio files from `music_dir` recursively using `command` (default `mpg123`). Leave `music_dir` empty to disable it.
 
-Expanded view has a gear button that opens the settings panel. Choose a theme with live preview and edit the other Oryn settings from one place; changes save to `~/.config/oryn/config.conf` automatically. Edge and layer changes apply after restarting Oryn.
+Expanded view has a gear button that opens the settings panel. Choose a theme with live preview and edit the other Oryn settings from one place; changes save to `~/.config/oryn/config.conf` automatically. Edge, layer, display, and auto-hide changes apply immediately.
 
 Limited support: web browsers, which usually expose basic playback controls and less metadata.
 
@@ -246,7 +250,7 @@ idle_timeout = 5
 
 The `layer` and `exclusive_zone` options use the `wlr-layer-shell` protocol, so they work on any compatible Wayland compositor, not just Hyprland.
 
-Themes and most settings can be changed from the settings panel right away; edge and layer changes take effect after restarting Oryn. `oryn-toggle` can also switch themes and positions for you.
+All settings, including theme, edge, layer, display options, and auto-hide, can be changed from the settings panel and apply immediately. `oryn-toggle` can also switch themes and positions for you; those CLI commands restart Oryn to apply the change.
 
 ## Customization
 

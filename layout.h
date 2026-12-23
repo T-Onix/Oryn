@@ -58,8 +58,14 @@ GtkWidget* layout_create_control_bar(LayoutConfig *config,
                                       GtkWidget **next_btn,
                                       GtkWidget **expand_btn);
 
+void layout_apply_control_bar(LayoutConfig *config, GtkWidget *control_bar);
+void layout_apply_expanded_section(LayoutConfig *config, GtkWidget *expanded_section,
+                                    ExpandedWidgets *widgets);
 GtkWidget* layout_create_expanded_section(LayoutConfig *config, ExpandedWidgets *widgets);
 
+void layout_apply_main_container(LayoutConfig *config, GtkWidget *main_container,
+                                  GtkWidget *control_bar, GtkWidget *revealer,
+                                  GtkWidget *immersive_revealer);
 GtkWidget* layout_create_main_container(LayoutConfig *config,
                                          GtkWidget *control_bar,
                                          GtkWidget *revealer,
@@ -68,5 +74,6 @@ GtkWidget* layout_create_main_container(LayoutConfig *config,
 // Helper functions
 const gchar* layout_get_expand_icon(LayoutConfig *config, gboolean is_expanded);
 GtkRevealerTransitionType layout_get_transition_type(LayoutConfig *config);
+GtkRevealerTransitionType layout_get_edge_transition_type(LayoutConfig *config);
 
 #endif // LAYOUT_H

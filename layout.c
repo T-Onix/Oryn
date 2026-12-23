@@ -443,7 +443,12 @@ void layout_setup_window_anchors(GtkWindow *window, LayoutConfig *config) {
     gtk_layer_set_anchor(window, GTK_LAYER_SHELL_EDGE_LEFT, config->edge == EDGE_LEFT);
     gtk_layer_set_anchor(window, GTK_LAYER_SHELL_EDGE_TOP, config->edge == EDGE_TOP);
     gtk_layer_set_anchor(window, GTK_LAYER_SHELL_EDGE_BOTTOM, config->edge == EDGE_BOTTOM);
-    
+
+    gtk_layer_set_margin(window, GTK_LAYER_SHELL_EDGE_LEFT, 0);
+    gtk_layer_set_margin(window, GTK_LAYER_SHELL_EDGE_RIGHT, 0);
+    gtk_layer_set_margin(window, GTK_LAYER_SHELL_EDGE_TOP, 0);
+    gtk_layer_set_margin(window, GTK_LAYER_SHELL_EDGE_BOTTOM, 0);
+
     // Set margin
     if (config->edge == EDGE_RIGHT) {
         gtk_layer_set_margin(window, GTK_LAYER_SHELL_EDGE_RIGHT, config->margin);
@@ -460,32 +465,40 @@ void layout_setup_window_anchors(GtkWindow *window, LayoutConfig *config) {
 // CONTROL BAR
 // ========================================
 
-GtkWidget* layout_create_control_bar(LayoutConfig *config,
-                                      GtkWidget **prev_btn,
-                                      GtkWidget **play_btn,
-                                      GtkWidget **next_btn,
-                                      GtkWidget **expand_btn) {
+void layout_apply_control_bar(LayoutConfig *config, GtkWidget *control_bar) {
     GtkOrientation orientation = config->is_vertical ? GTK_ORIENTATION_VERTICAL : GTK_ORIENTATION_HORIZONTAL;
-    GtkWidget *control_bar = gtk_box_new(orientation, 8);
-    
+    gtk_orientable_set_orientation(GTK_ORIENTABLE(control_bar), orientation);
+    gtk_box_set_spacing(GTK_BOX(control_bar), 8);
+
+    gtk_widget_remove_css_class(control_bar, "control-container");
+    gtk_widget_remove_css_class(control_bar, "control-container-horizontal");
     gtk_widget_add_css_class(control_bar, config->is_vertical ? "control-container" : "control-container-horizontal");
     gtk_widget_set_halign(control_bar, GTK_ALIGN_CENTER);
     gtk_widget_set_valign(control_bar, GTK_ALIGN_CENTER);
     gtk_widget_set_hexpand(control_bar, FALSE);
     gtk_widget_set_vexpand(control_bar, FALSE);
-    
+
     if (config->is_vertical) {
         gtk_widget_set_size_request(control_bar, 70, 240);
     } else {
         gtk_widget_set_size_request(control_bar, 240, 60);
     }
-    
+}
+
+GtkWidget* layout_create_control_bar(LayoutConfig *config,
+                                      GtkWidget **prev_btn,
+                                      GtkWidget **play_btn,
+                                      GtkWidget **next_btn,
+                                      GtkWidget **expand_btn) {
+    GtkWidget *control_bar = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
+
     // Create buttons (widgets created externally, we just arrange them)
     gtk_box_append(GTK_BOX(control_bar), *prev_btn);
     gtk_box_append(GTK_BOX(control_bar), *play_btn);
     gtk_box_append(GTK_BOX(control_bar), *next_btn);
     gtk_box_append(GTK_BOX(control_bar), *expand_btn);
-    
+    layout_apply_control_bar(config, control_bar);
+
     return control_bar;
 }
 
@@ -493,19 +506,38 @@ GtkWidget* layout_create_control_bar(LayoutConfig *config,
 // EXPANDED SECTION
 // ========================================
 
-GtkWidget* layout_create_expanded_section(LayoutConfig *config, ExpandedWidgets *widgets) {
-    GtkWidget *expanded_section;
-    
+void layout_apply_expanded_section(LayoutConfig *config, GtkWidget *expanded_section,
+                                    ExpandedWidgets *widgets) {
+    GtkWidget *owned[] = {
+        widgets->album_cover, widgets->source_label, widgets->track_title,
+        widgets->artist_label, widgets->progress_bar, widgets->time_remaining,
+        widgets->immersive_view_btn, widgets->settings_btn
+    };
+    gboolean held[G_N_ELEMENTS(owned)] = {FALSE};
+    for (gsize i = 0; i < G_N_ELEMENTS(owned); i++) {
+        if (owned[i] && gtk_widget_get_parent(owned[i])) {
+            g_object_ref(owned[i]);
+            held[i] = TRUE;
+            gtk_widget_unparent(owned[i]);
+        }
+    }
+    GtkWidget *child;
+    while ((child = gtk_widget_get_first_child(expanded_section)))
+        gtk_box_remove(GTK_BOX(expanded_section), child);
+
+    gtk_widget_remove_css_class(expanded_section, "expanded-section");
+    gtk_widget_remove_css_class(expanded_section, "expanded-section-horizontal");
+    gtk_widget_set_hexpand(widgets->source_label, TRUE);
+
     if (config->is_vertical) {
-        // Vertical layout: stack everything vertically
-        expanded_section = gtk_box_new(GTK_ORIENTATION_VERTICAL, 8);
+        gtk_orientable_set_orientation(GTK_ORIENTABLE(expanded_section), GTK_ORIENTATION_VERTICAL);
+        gtk_box_set_spacing(GTK_BOX(expanded_section), 8);
         gtk_widget_add_css_class(expanded_section, "expanded-section");
         gtk_widget_set_halign(expanded_section, GTK_ALIGN_CENTER);
         gtk_widget_set_valign(expanded_section, GTK_ALIGN_CENTER);
-        
+
         gtk_box_append(GTK_BOX(expanded_section), widgets->album_cover);
         GtkWidget *header = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
-        gtk_widget_set_hexpand(widgets->source_label, TRUE);
         gtk_box_append(GTK_BOX(header), widgets->source_label);
         if (widgets->immersive_view_btn) gtk_box_append(GTK_BOX(header), widgets->immersive_view_btn);
         if (widgets->settings_btn) gtk_box_append(GTK_BOX(header), widgets->settings_btn);
@@ -514,18 +546,24 @@ GtkWidget* layout_create_expanded_section(LayoutConfig *config, ExpandedWidgets 
         gtk_box_append(GTK_BOX(expanded_section), widgets->artist_label);
         gtk_box_append(GTK_BOX(expanded_section), widgets->progress_bar);
         gtk_box_append(GTK_BOX(expanded_section), widgets->time_remaining);
-        
+
+        gtk_label_set_xalign(GTK_LABEL(widgets->source_label), 0.5);
+        if (GTK_IS_LABEL(widgets->track_title))
+            gtk_label_set_xalign(GTK_LABEL(widgets->track_title), 0.5);
+        gtk_label_set_xalign(GTK_LABEL(widgets->artist_label), 0.5);
+        gtk_label_set_xalign(GTK_LABEL(widgets->time_remaining), 0.5);
+        gtk_label_set_max_width_chars(GTK_LABEL(widgets->artist_label), 20);
+        gtk_widget_set_size_request(widgets->progress_bar, 140, 14);
     } else {
-        // Horizontal layout: album on left, info on right
-        expanded_section = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 12);
+        gtk_orientable_set_orientation(GTK_ORIENTABLE(expanded_section), GTK_ORIENTATION_HORIZONTAL);
+        gtk_box_set_spacing(GTK_BOX(expanded_section), 12);
         gtk_widget_add_css_class(expanded_section, "expanded-section-horizontal");
         gtk_widget_set_halign(expanded_section, GTK_ALIGN_CENTER);
         gtk_widget_set_valign(expanded_section, GTK_ALIGN_CENTER);
-        
-        // Info panel (right side)
+
         GtkWidget *info_panel = gtk_box_new(GTK_ORIENTATION_VERTICAL, 4);
         gtk_widget_set_valign(info_panel, GTK_ALIGN_CENTER);
-        
+
         gtk_label_set_xalign(GTK_LABEL(widgets->source_label), 0.0);
         if (GTK_IS_LABEL(widgets->track_title)) {
             gtk_label_set_xalign(GTK_LABEL(widgets->track_title), 0.0);
@@ -533,13 +571,10 @@ GtkWidget* layout_create_expanded_section(LayoutConfig *config, ExpandedWidgets 
         }
         gtk_label_set_xalign(GTK_LABEL(widgets->artist_label), 0.0);
         gtk_label_set_xalign(GTK_LABEL(widgets->time_remaining), 0.0);
-        
-        // Increase max width for horizontal layout
         gtk_label_set_max_width_chars(GTK_LABEL(widgets->artist_label), 25);
         gtk_widget_set_size_request(widgets->progress_bar, 180, 4);
-        
+
         GtkWidget *header = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
-        gtk_widget_set_hexpand(widgets->source_label, TRUE);
         gtk_box_append(GTK_BOX(header), widgets->source_label);
         if (widgets->immersive_view_btn) gtk_box_append(GTK_BOX(header), widgets->immersive_view_btn);
         if (widgets->settings_btn) gtk_box_append(GTK_BOX(header), widgets->settings_btn);
@@ -549,11 +584,18 @@ GtkWidget* layout_create_expanded_section(LayoutConfig *config, ExpandedWidgets 
         gtk_box_append(GTK_BOX(info_panel), widgets->artist_label);
         gtk_box_append(GTK_BOX(info_panel), widgets->progress_bar);
         gtk_box_append(GTK_BOX(info_panel), widgets->time_remaining);
-        
+
         gtk_box_append(GTK_BOX(expanded_section), widgets->album_cover);
         gtk_box_append(GTK_BOX(expanded_section), info_panel);
     }
-    
+    for (gsize i = 0; i < G_N_ELEMENTS(owned); i++) {
+        if (held[i]) g_object_unref(owned[i]);
+    }
+}
+
+GtkWidget* layout_create_expanded_section(LayoutConfig *config, ExpandedWidgets *widgets) {
+    GtkWidget *expanded_section = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
+    layout_apply_expanded_section(config, expanded_section, widgets);
     return expanded_section;
 }
 
@@ -561,35 +603,54 @@ GtkWidget* layout_create_expanded_section(LayoutConfig *config, ExpandedWidgets 
 // MAIN CONTAINER
 // ========================================
 
+void layout_apply_main_container(LayoutConfig *config, GtkWidget *main_container,
+                                  GtkWidget *control_bar, GtkWidget *revealer,
+                                  GtkWidget *immersive_revealer) {
+    GtkWidget *children[] = {control_bar, revealer, immersive_revealer};
+    gboolean held[G_N_ELEMENTS(children)] = {FALSE};
+    for (gsize i = 0; i < G_N_ELEMENTS(children); i++) {
+        if (children[i] && gtk_widget_get_parent(children[i])) {
+            g_object_ref(children[i]);
+            held[i] = TRUE;
+            gtk_widget_unparent(children[i]);
+        }
+    }
+
+    GtkWidget *child;
+    while ((child = gtk_widget_get_first_child(main_container)))
+        gtk_box_remove(GTK_BOX(main_container), child);
+
+    GtkOrientation orientation = config->is_vertical ? GTK_ORIENTATION_HORIZONTAL : GTK_ORIENTATION_VERTICAL;
+    gtk_orientable_set_orientation(GTK_ORIENTABLE(main_container), orientation);
+    gtk_widget_add_css_class(main_container, "main-container");
+    gtk_widget_set_hexpand(main_container, FALSE);
+    gtk_widget_set_vexpand(main_container, FALSE);
+
+    if (config->is_vertical) {
+        gtk_box_append(GTK_BOX(main_container), control_bar);
+        gtk_box_append(GTK_BOX(main_container), immersive_revealer);
+        gtk_box_append(GTK_BOX(main_container), revealer);
+    } else if (config->edge == EDGE_TOP) {
+        gtk_box_append(GTK_BOX(main_container), control_bar);
+        gtk_box_append(GTK_BOX(main_container), revealer);
+        gtk_box_append(GTK_BOX(main_container), immersive_revealer);
+    } else {
+        gtk_box_append(GTK_BOX(main_container), immersive_revealer);
+        gtk_box_append(GTK_BOX(main_container), revealer);
+        gtk_box_append(GTK_BOX(main_container), control_bar);
+    }
+
+    for (gsize i = 0; i < G_N_ELEMENTS(children); i++) {
+        if (held[i]) g_object_unref(children[i]);
+    }
+}
+
 GtkWidget* layout_create_main_container(LayoutConfig *config,
                                          GtkWidget *control_bar,
                                          GtkWidget *revealer,
                                          GtkWidget *immersive_revealer) {
-    GtkOrientation orientation = config->is_vertical ? GTK_ORIENTATION_HORIZONTAL : GTK_ORIENTATION_VERTICAL;
-    GtkWidget *main_container = gtk_box_new(orientation, 0);
-    
-    gtk_widget_add_css_class(main_container, "main-container");
-    gtk_widget_set_hexpand(main_container, FALSE);
-    gtk_widget_set_vexpand(main_container, FALSE);
-    
-    if (config->is_vertical) {
-        // Vertical: control bar on edge, revealer slides outward
-        gtk_box_append(GTK_BOX(main_container), control_bar);
-        gtk_box_append(GTK_BOX(main_container), immersive_revealer);
-        gtk_box_append(GTK_BOX(main_container), revealer);
-    } else {
-        // Horizontal: order depends on top or bottom
-        if (config->edge == EDGE_TOP) {
-            gtk_box_append(GTK_BOX(main_container), control_bar);
-            gtk_box_append(GTK_BOX(main_container), revealer);
-            gtk_box_append(GTK_BOX(main_container), immersive_revealer);
-        } else {
-            gtk_box_append(GTK_BOX(main_container), immersive_revealer);
-            gtk_box_append(GTK_BOX(main_container), revealer);
-            gtk_box_append(GTK_BOX(main_container), control_bar);
-        }
-    }
-    
+    GtkWidget *main_container = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
+    layout_apply_main_container(config, main_container, control_bar, revealer, immersive_revealer);
     return main_container;
 }
 
@@ -619,4 +680,11 @@ GtkRevealerTransitionType layout_get_transition_type(LayoutConfig *config) {
             return GTK_REVEALER_TRANSITION_TYPE_SLIDE_UP;
         }
     }
+}
+
+GtkRevealerTransitionType layout_get_edge_transition_type(LayoutConfig *config) {
+    if (config->edge == EDGE_RIGHT) return GTK_REVEALER_TRANSITION_TYPE_SLIDE_LEFT;
+    if (config->edge == EDGE_LEFT) return GTK_REVEALER_TRANSITION_TYPE_SLIDE_RIGHT;
+    if (config->edge == EDGE_TOP) return GTK_REVEALER_TRANSITION_TYPE_SLIDE_DOWN;
+    return GTK_REVEALER_TRANSITION_TYPE_SLIDE_UP;
 }

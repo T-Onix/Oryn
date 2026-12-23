@@ -465,7 +465,8 @@ overlay {
 
 
 .auto-hide-sensor {
-    background: transparent;
+    /* Non-zero alpha keeps the sensor in the compositor's pointer input region. */
+    background: rgba(0, 0, 0, 0.004);
 }
 
 .view-backdrop {

@@ -2,6 +2,19 @@
 
 Some themes I made!
 
+## Modern themes
+
+These palettes are included as individual files in [`themes/`](themes/) and are available in the settings panel and `oryn-toggle set-theme`:
+
+| Theme | Palette |
+| --- | --- |
+| [Nord](themes/nord.css) | Arctic blue-grey with frost blue, aurora purple, and muted green accents |
+| [Dracula](themes/dracula.css) | Dark purple-grey with pink, cyan, green, and purple accents |
+| [Gruvbox](themes/gruvbox.css) | Warm retro dark palette with orange, yellow, green, and aqua accents |
+| [Everforest](themes/everforest.css) | Calm forest green with warm cream text and earthy accents |
+
+The older themes below include their full CSS for reference. The files in `themes/` are the active source for every built-in theme.
+
 ## Noir-esque 
 <img width="657" height="369" alt="image" src="https://github.com/user-attachments/assets/4ad8b0c0-b399-4ff8-bb44-6d2a79815779" />
 
