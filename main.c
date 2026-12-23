@@ -1604,7 +1604,6 @@ static void immersive_view_set_open(AppState *state, gboolean open) {
             state->idle_timer = 0;
         }
         set_capture_mode(state, TRUE);
-        if (state->view_backdrop) gtk_widget_add_css_class(state->view_backdrop, "settings");
         set_expanded_state(state, FALSE);
         if (state->revealer) gtk_revealer_set_reveal_child(GTK_REVEALER(state->revealer), FALSE);
         state->immersive_opacity = 0.0;
@@ -3055,6 +3054,8 @@ static void on_volume_visibility_changed(GObject *revealer, GParamSpec *pspec, g
 static GtkCssProvider *active_css_provider = NULL;
 static gchar *active_theme_name = NULL;
 
+#define SETTINGS_FOOTER_HINT "Changes save automatically · Esc or click outside to close"
+
 static void settings_set_status(AppState *state, const gchar *text);
 static void settings_update_theme_cards(AppState *state);
 
@@ -3389,13 +3390,14 @@ static void settings_apply_int(AppState *state, SettingKind kind, gint value) {
     switch (kind) {
         case SETTING_MARGIN:
             state->layout->margin = value;
-            layout_setup_window_anchors(GTK_WINDOW(state->window), state->layout);
             if (state->capture_active && state->window_revealer) {
                 GtkWidget *content = state->window_revealer;
                 gtk_widget_set_margin_start(content, state->layout->edge == EDGE_LEFT ? value : 0);
                 gtk_widget_set_margin_end(content, state->layout->edge == EDGE_RIGHT ? value : 0);
                 gtk_widget_set_margin_top(content, state->layout->edge == EDGE_TOP ? value : 0);
                 gtk_widget_set_margin_bottom(content, state->layout->edge == EDGE_BOTTOM ? value : 0);
+            } else {
+                layout_setup_window_anchors(GTK_WINDOW(state->window), state->layout);
             }
             gtk_widget_queue_resize(state->window);
             break;
@@ -3550,12 +3552,40 @@ static void on_settings_dropdown_notify(GObject *obj, GParamSpec *pspec, gpointe
     }
 }
 
+static gboolean settings_entry_changed(AppState *state, SettingKind kind, const gchar *value) {
+    LayoutConfig *cfg = state->layout;
+    switch (kind) {
+        case SETTING_PLAYER_PREF: {
+            gchar *current = (cfg->player_preference && cfg->player_preference_count > 0)
+                                 ? g_strjoinv(",", cfg->player_preference)
+                                 : g_strdup("");
+            gboolean changed = g_strcmp0(current, value) != 0;
+            g_free(current);
+            return changed;
+        }
+        case SETTING_LOCAL_CMD:
+            return g_strcmp0(cfg->local_music_command ? cfg->local_music_command : "", value) != 0;
+        case SETTING_LOCAL_DIR:
+            return g_strcmp0(cfg->local_music_dir ? cfg->local_music_dir : "", value) != 0;
+        case SETTING_KEY_VIS:
+            return g_strcmp0(cfg->toggle_visibility_bind ? cfg->toggle_visibility_bind : "", value) != 0;
+        case SETTING_KEY_EXPAND:
+            return g_strcmp0(cfg->toggle_expand_bind ? cfg->toggle_expand_bind : "", value) != 0;
+        default:
+            return FALSE;
+    }
+}
+
 static void settings_apply_entry_now(GtkWidget *widget) {
     SettingBinding *binding = g_object_get_data(G_OBJECT(widget), "setting-binding");
     if (!binding) return;
     const gchar *raw = gtk_editable_get_text(GTK_EDITABLE(widget));
     gchar *value = g_strstrip(g_strdup(raw ? raw : ""));
     AppState *state = binding->state;
+    if (!settings_entry_changed(state, binding->kind, value)) {
+        g_free(value);
+        return;
+    }
     settings_apply_entry(state, binding->kind, value);
     layout_set_config_value(binding->section, binding->key, value);
     settings_set_status(state, "Saved");
@@ -3813,7 +3843,7 @@ static GtkWidget* settings_panel_create(AppState *state) {
     gtk_widget_add_css_class(flow, "theme-flow");
     gtk_flow_box_set_selection_mode(GTK_FLOW_BOX(flow), GTK_SELECTION_NONE);
     gtk_flow_box_set_homogeneous(GTK_FLOW_BOX(flow), TRUE);
-    gtk_flow_box_set_max_children_per_line(GTK_FLOW_BOX(flow), 3);
+    gtk_flow_box_set_max_children_per_line(GTK_FLOW_BOX(flow), 2);
     gtk_flow_box_set_row_spacing(GTK_FLOW_BOX(flow), 7);
     gtk_flow_box_set_column_spacing(GTK_FLOW_BOX(flow), 7);
     gtk_flow_box_set_activate_on_single_click(GTK_FLOW_BOX(flow), TRUE);
@@ -3891,7 +3921,7 @@ static GtkWidget* settings_panel_create(AppState *state) {
     gtk_box_append(GTK_BOX(dock_card),
         settings_field_new("Expand shortcut", exp_key_entry));
 
-    GtkWidget *position_hint = gtk_label_new("Position changes take effect after Oryn restarts.");
+    GtkWidget *position_hint = gtk_label_new("Position and layer changes take effect after Oryn restarts.");
     gtk_widget_add_css_class(position_hint, "settings-hint");
     gtk_label_set_xalign(GTK_LABEL(position_hint), 0.0);
     gtk_label_set_wrap(GTK_LABEL(position_hint), TRUE);
@@ -3926,7 +3956,7 @@ static GtkWidget* settings_panel_create(AppState *state) {
     gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(scroll), content);
     gtk_box_append(GTK_BOX(panel), scroll);
 
-    GtkWidget *footer = gtk_label_new("Changes save automatically · Esc or click outside to close");
+    GtkWidget *footer = gtk_label_new(SETTINGS_FOOTER_HINT);
     state->settings_status_label = footer;
     gtk_widget_add_css_class(footer, "settings-footer");
     gtk_label_set_xalign(GTK_LABEL(footer), 0.0);
@@ -3942,6 +3972,7 @@ static GtkWidget* settings_view_create(AppState *state) {
     gtk_widget_set_valign(panel, GTK_ALIGN_CENTER);
     GtkWidget *revealer = gtk_revealer_new();
     state->settings_revealer = revealer;
+    gtk_widget_add_css_class(revealer, "settings-revealer");
     gtk_widget_set_halign(revealer, GTK_ALIGN_CENTER);
     gtk_widget_set_valign(revealer, GTK_ALIGN_CENTER);
     gtk_revealer_set_transition_type(GTK_REVEALER(revealer), layout_get_transition_type(state->layout));
@@ -4007,6 +4038,10 @@ static void settings_view_set_open(AppState *state, gboolean open) {
             gtk_widget_set_opacity(state->settings_panel, 0.0);
             gtk_widget_add_css_class(state->settings_panel, "open");
             settings_update_theme_cards(state);
+        }
+        if (state->settings_status_label) {
+            gtk_label_set_text(GTK_LABEL(state->settings_status_label), SETTINGS_FOOTER_HINT);
+            gtk_widget_remove_css_class(state->settings_status_label, "saved");
         }
         gtk_revealer_set_reveal_child(GTK_REVEALER(state->settings_revealer), TRUE);
         if (state->settings_fade_timer > 0) g_source_remove(state->settings_fade_timer);

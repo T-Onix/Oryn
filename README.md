@@ -45,7 +45,7 @@ Vertical dot-matrix display:
 
 ## Themes
 
-Theme names are passed to `oryn-toggle set-theme`:
+Theme names can be picked in the settings panel or passed to `oryn-toggle set-theme`:
 
 | Theme | Look |
 | --- | --- |
