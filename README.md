@@ -444,4 +444,3 @@ GNU General Public License v3.0. See [LICENSE](LICENSE).
 - Audio through [PulseAudio](https://www.freedesktop.org/wiki/Software/PulseAudio/)
 - Inspired by [waybar](https://github.com/Alexays/Waybar)
 - Thanks to [HyprWave](https://github.com/shantanubaddar/hyprwave)
-- The original Oryn is at [T-Onix/Oryn](https://github.com/T-Onix/Oryn)
