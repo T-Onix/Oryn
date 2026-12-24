@@ -10,21 +10,7 @@ It was built and tested on Niri and works on any Wayland compositor that support
 
 ## Screenshots
 
-Horizontal layout:
-
-<img width="449" alt="Oryn horizontal layout" src="https://github.com/user-attachments/assets/0b1bede5-102b-484b-ab23-d7a6f87fe8ac" />
-
-Vertical layout:
-
-<img width="313" alt="Oryn vertical layout" src="https://github.com/user-attachments/assets/432a85ad-a013-400c-9652-2481ff9a93ad" />
-
-Idle audio visualizer:
-
-<img width="361" alt="Oryn audio visualizer" src="https://github.com/user-attachments/assets/02424fab-6da7-40a3-bf45-a69595a299fb" />
-
-Vertical dot-matrix display:
-
-<img width="1366" alt="Oryn dot-matrix display" src="https://github.com/user-attachments/assets/b7bd1bc0-f56f-437c-b938-adc9210e3c83" />
+<img width="1200" alt="Oryn features overview" src="https://ik.imagekit.io/dgg8it5ir/Oryn-image.png" />
 
 ## Features
 

@@ -112,6 +112,9 @@ typedef struct {
     gchar *immersive_art_url;
     gdouble immersive_opacity;
     guint immersive_fade_timer;
+    gdouble immersive_scroll_restore;
+    gboolean immersive_scroll_to_current;
+    guint immersive_scroll_timer;
 
     // Local music playback (fallback when no MPRIS player is available)
     gboolean local_active;
@@ -1769,9 +1772,59 @@ static gboolean mpd_play_pos(gint pos) {
     return mpd_send_simple_command(command);
 }
 
+static GtkWidget *immersive_list_find_row(AppState *state, gint pos) {
+    if (!state->immersive_list) return NULL;
+    for (GtkWidget *child = gtk_widget_get_first_child(state->immersive_list);
+         child; child = gtk_widget_get_next_sibling(child)) {
+        if (!GTK_IS_BUTTON(child)) continue;
+        if (GPOINTER_TO_INT(g_object_get_data(G_OBJECT(child), "mpd-pos")) == pos) return child;
+    }
+    return NULL;
+}
+
+static void immersive_list_scroll_to_current(AppState *state) {
+    if (!state->immersive_list_scroll) return;
+    GtkWidget *row = immersive_list_find_row(state, state->queue_current_pos);
+    if (!row) return;
+    graphene_rect_t bounds;
+    if (!gtk_widget_compute_bounds(row, state->immersive_list, &bounds)) return;
+    GtkAdjustment *adj = gtk_scrolled_window_get_vadjustment(GTK_SCROLLED_WINDOW(state->immersive_list_scroll));
+    gdouble value = gtk_adjustment_get_value(adj);
+    gdouble page = gtk_adjustment_get_page_size(adj);
+    gdouble top = bounds.origin.y;
+    gdouble bottom = top + bounds.size.height;
+    if (top < value) {
+        gtk_adjustment_set_value(adj, top);
+    } else if (bottom > value + page) {
+        gtk_adjustment_set_value(adj, bottom - page);
+    }
+}
+
+static void immersive_view_sync_current(AppState *state) {
+    if (!state->immersive_list) return;
+    for (GtkWidget *child = gtk_widget_get_first_child(state->immersive_list);
+         child; child = gtk_widget_get_next_sibling(child)) {
+        if (!GTK_IS_BUTTON(child)) continue;
+        gboolean is_current = GPOINTER_TO_INT(g_object_get_data(G_OBJECT(child), "mpd-pos")) == state->queue_current_pos;
+        if (is_current) gtk_widget_add_css_class(child, "current");
+        else gtk_widget_remove_css_class(child, "current");
+    }
+    immersive_list_scroll_to_current(state);
+}
+
+static gboolean immersive_scroll_restore_timeout(gpointer user_data) {
+    AppState *state = (AppState *)user_data;
+    state->immersive_scroll_timer = 0;
+    if (!state->immersive_list_scroll) return G_SOURCE_REMOVE;
+    GtkAdjustment *adj = gtk_scrolled_window_get_vadjustment(GTK_SCROLLED_WINDOW(state->immersive_list_scroll));
+    gtk_adjustment_set_value(adj, state->immersive_scroll_restore);
+    if (state->immersive_scroll_to_current) immersive_list_scroll_to_current(state);
+    return G_SOURCE_REMOVE;
+}
+
 static gboolean immersive_queue_refresh_timeout(gpointer user_data) {
     AppState *state = (AppState *)user_data;
-    immersive_view_refresh_queue(state);
+    immersive_view_sync_current(state);
     return G_SOURCE_REMOVE;
 }
 
@@ -1784,13 +1837,22 @@ static void on_immersive_track_clicked(GtkButton *button, gpointer user_data) {
     }
     if (mpd_play_pos(pos)) {
         state->queue_current_pos = pos;
-        immersive_view_refresh_queue(state);
+        immersive_view_sync_current(state);
         g_timeout_add(600, immersive_queue_refresh_timeout, state);
     }
 }
 
-static void immersive_view_rebuild_list(AppState *state) {
+static void immersive_view_rebuild_list(AppState *state, gboolean keep_scroll) {
     if (!state->immersive_list) return;
+    gdouble old_scroll = 0.0;
+    if (state->immersive_list_scroll) {
+        GtkAdjustment *adj = gtk_scrolled_window_get_vadjustment(GTK_SCROLLED_WINDOW(state->immersive_list_scroll));
+        old_scroll = gtk_adjustment_get_value(adj);
+    }
+    if (state->immersive_scroll_timer > 0) {
+        g_source_remove(state->immersive_scroll_timer);
+        state->immersive_scroll_timer = 0;
+    }
     GtkWidget *child;
     while ((child = gtk_widget_get_first_child(state->immersive_list))) {
         gtk_box_remove(GTK_BOX(state->immersive_list), child);
@@ -1851,6 +1913,15 @@ static void immersive_view_rebuild_list(AppState *state) {
         gtk_widget_add_css_class(empty, "immersive-empty");
         gtk_box_append(GTK_BOX(state->immersive_list), empty);
     }
+
+    if (keep_scroll) {
+        state->immersive_scroll_restore = old_scroll;
+        state->immersive_scroll_to_current = immersive_list_find_row(state, state->queue_current_pos) != NULL;
+        state->immersive_scroll_timer = g_timeout_add(16, immersive_scroll_restore_timeout, state);
+    } else if (state->immersive_list_scroll) {
+        gtk_adjustment_set_value(
+            gtk_scrolled_window_get_vadjustment(GTK_SCROLLED_WINDOW(state->immersive_list_scroll)), 0);
+    }
 }
 
 static void immersive_view_refresh_queue(AppState *state) {
@@ -1864,12 +1935,12 @@ static void immersive_view_refresh_queue(AppState *state) {
     } else if (state->current_player && strstr(state->current_player, "mpd")) {
         queue_fetch_mpd(state->queue_tracks, &state->queue_current_pos);
     }
-    immersive_view_rebuild_list(state);
+    immersive_view_rebuild_list(state, TRUE);
 }
 
 static void on_immersive_search_changed(GtkSearchEntry *entry, gpointer user_data) {
     (void)entry;
-    immersive_view_rebuild_list((AppState *)user_data);
+    immersive_view_rebuild_list((AppState *)user_data, FALSE);
 }
 
 static gboolean immersive_fade_tick(gpointer user_data) {
@@ -2442,7 +2513,8 @@ static void local_player_show_track(AppState *state, gboolean notify) {
     state->local_length = 0.0;
     state->local_frame_count = 0;
     local_player_update_position_ui(state);
-    if (state->is_immersive_view) immersive_view_refresh_queue(state);
+    state->queue_current_pos = state->local_index;
+    if (state->is_immersive_view) immersive_view_sync_current(state);
 
     g_free(title);
     g_free(artist);
@@ -4793,6 +4865,10 @@ static void on_shutdown(GtkApplication *app, gpointer user_data) {
     if (state->immersive_fade_timer > 0) {
         g_source_remove(state->immersive_fade_timer);
         state->immersive_fade_timer = 0;
+    }
+    if (state->immersive_scroll_timer > 0) {
+        g_source_remove(state->immersive_scroll_timer);
+        state->immersive_scroll_timer = 0;
     }
     if (state->settings_fade_timer > 0) {
         g_source_remove(state->settings_fade_timer);
