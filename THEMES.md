@@ -12,6 +12,12 @@ These palettes are included as individual files in [`assets/themes/`](assets/the
 | [Dracula](assets/themes/dracula.css) | Dark purple-grey with pink, cyan, green, and purple accents |
 | [Gruvbox](assets/themes/gruvbox.css) | Warm retro dark palette with orange, yellow, green, and aqua accents |
 | [Everforest](assets/themes/everforest.css) | Calm forest green with warm cream text and earthy accents |
+| [One Dark](assets/themes/one-dark.css) | Charcoal with blue, purple, and green accents |
+| [Monokai](assets/themes/monokai.css) | Warm charcoal with pink, orange, and cyan accents |
+| [Kanagawa](assets/themes/kanagawa.css) | Ink-wash dark with wave blue and sakura accents |
+| [Solarized Dark](assets/themes/solarized-dark.css) | Deep teal with cyan, blue, and magenta accents |
+| [Catppuccin Latte](assets/themes/catppuccin-latte.css) | Light pastel with blue, mauve, and pink accents |
+| [Gruvbox Light](assets/themes/gruvbox-light.css) | Warm paper with orange, green, and aqua accents |
 
 The older themes below include their full CSS for reference. The files in `assets/themes/` are the active source for every built-in theme. User themes in `${XDG_DATA_HOME:-$HOME/.local/share}/oryn/themes/` override built-in themes with the same name.
 

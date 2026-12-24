@@ -24,7 +24,7 @@ Vertical dot-matrix display:
 
 ## Features
 
-- 21 built-in themes, including Catppuccin Mocha, Rosé Pine, Tokyo Night, Nord, Dracula, Gruvbox, and Everforest
+- 27 built-in themes, including Catppuccin Mocha, Rosé Pine, Tokyo Night, Nord, Dracula, Gruvbox, and Everforest
 - Live theme, position, layer, display, and auto-hide changes from the settings panel
 - Dock placement on the top, bottom, left, or right edge
 - Immediate position changes across all four screen edges without restarting
@@ -71,6 +71,12 @@ Theme names can be picked in the settings panel or passed to `oryn-toggle set-th
 | `dracula` | Dark purple-grey palette with pink, cyan, and green accents |
 | `gruvbox` | Warm retro dark palette with orange, yellow, and aqua accents |
 | `everforest` | Calm forest green palette with warm cream and earthy accents |
+| `one-dark` | Charcoal palette with blue, purple, and green accents |
+| `monokai` | Warm charcoal palette with pink, orange, and cyan accents |
+| `kanagawa` | Ink-wash dark palette with wave blue and sakura accents |
+| `solarized-dark` | Deep teal palette with cyan, blue, and magenta accents |
+| `catppuccin-latte` | Light pastel palette with blue, mauve, and pink accents |
+| `gruvbox-light` | Warm paper palette with orange, green, and aqua accents |
 
 ```bash
 oryn --help                              # see every installed theme
