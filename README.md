@@ -4,6 +4,10 @@ Oryn is a music control dock for Wayland desktops. It sits on any edge of your s
 
 It was built and tested on Niri and works on any Wayland compositor that supports GTK4 and wlr-layer-shell, including Hyprland, Sway, river, Wayfire, and labwc. Because Oryn is a layer-shell dock, it exits with a clear message on X11 and on Wayland compositors without layer-shell support (such as GNOME).
 
+## Demo
+
+<img width="960" alt="Oryn demo" src="https://ik.imagekit.io/dgg8it5ir/demo.gif" />
+
 ## Screenshots
 
 Horizontal layout:
