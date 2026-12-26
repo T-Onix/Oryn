@@ -1957,10 +1957,11 @@ static void mpd_filter_deactivate(AppState *state) {
     state->mpd_filter_hold_until = 0;
 }
 
-static gboolean mpd_filter_play_next(AppState *state, gint from_pos, gint64 now) {
-    gint target = filtered_step(state, from_pos, 1);
+static gboolean mpd_filter_play_step(AppState *state, gint from_pos, gint delta, gint64 now) {
+    gint target = filtered_step(state, from_pos, delta);
     if (target < 0 || !mpd_play_pos(target)) return FALSE;
     state->queue_current_pos = target;
+    state->mpd_filter_playing_song = target;
     state->mpd_filter_hold_until = now + 1200000;
     immersive_view_sync_current(state);
     return TRUE;
@@ -1986,13 +1987,23 @@ static gboolean mpd_filter_tick(gpointer user_data) {
     if (mpd_state == 1) {
         state->mpd_filter_was_playing = TRUE;
         if (song >= 0) {
-            state->mpd_filter_playing_song = song;
-            if (song != state->queue_current_pos) {
+            gint previous = state->queue_current_pos;
+            if (song != previous) {
+                // MPD's own next/previous (e.g. media keys via mpd-mpris) move
+                // through the playlist sequentially. Re-map that jump onto the
+                // filtered shuffle order instead of accepting the raw target.
+                gint delta = (previous >= 0 && song < previous) ? -1 : 1;
+                gint target = filtered_step(state, previous, delta);
+                if (target >= 0 && target != song) {
+                    mpd_filter_play_step(state, previous, delta, now);
+                    return G_SOURCE_CONTINUE;
+                }
                 state->queue_current_pos = song;
                 immersive_view_sync_current(state);
             }
+            state->mpd_filter_playing_song = song;
             if (!filtered_contains(state, song))
-                mpd_filter_play_next(state, song, now);
+                mpd_filter_play_step(state, song, 1, now);
         }
     } else if (mpd_state == 2) {
         // With single mode MPD pauses at the end of a track, advancing `song`
@@ -2001,7 +2012,7 @@ static gboolean mpd_filter_tick(gpointer user_data) {
             state->mpd_filter_playing_song >= 0 &&
             song >= 0 && song != state->mpd_filter_playing_song) {
             state->mpd_filter_was_playing = FALSE;
-            mpd_filter_play_next(state, state->mpd_filter_playing_song, now);
+            mpd_filter_play_step(state, state->mpd_filter_playing_song, 1, now);
         } else {
             state->mpd_filter_was_playing = FALSE;
         }
@@ -2011,7 +2022,7 @@ static gboolean mpd_filter_tick(gpointer user_data) {
         gint from = state->mpd_filter_playing_song >= 0
                         ? state->mpd_filter_playing_song
                         : state->queue_current_pos;
-        mpd_filter_play_next(state, from, now);
+        mpd_filter_play_step(state, from, 1, now);
     }
     return G_SOURCE_CONTINUE;
 }
