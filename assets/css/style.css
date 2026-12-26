@@ -767,6 +767,44 @@ overlay {
     padding: 24px;
 }
 
+.immersive-results-revealer {
+    background: transparent;
+}
+
+.immersive-only-results {
+    background: transparent;
+    color: var(--text-muted);
+    border: 1px solid transparent;
+    border-radius: 8px;
+    padding: 4px 8px;
+    min-height: 0;
+    min-width: 0;
+    box-shadow: none;
+    transition: background 0.18s ease, border-color 0.18s ease,
+                color 0.18s ease, transform 0.14s ease;
+}
+
+.immersive-only-results:hover {
+    background: rgba(255, 255, 255, 0.06);
+    color: var(--text-secondary);
+}
+
+.immersive-only-results:active {
+    transform: scale(0.96);
+}
+
+.immersive-only-results:checked {
+    background: rgba(255, 255, 255, 0.08);
+    border-color: var(--border-button-hover);
+    color: var(--text-primary);
+}
+
+.immersive-only-label {
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 0.3px;
+}
+
 /* ========================================
    Settings Button & Panel
    ======================================== */

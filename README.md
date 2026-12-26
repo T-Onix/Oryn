@@ -24,6 +24,7 @@ It was built and tested on Niri and works on any Wayland compositor that support
 - Built-in settings panel with live theme previews and persistent settings
 - Expandable panel with a scrolling track title
 - Immersive view with artwork, visualizer, searchable queue, and MPD track switching
+- "Results only" search filter that shuffles and plays only matching tracks
 - Click outside or press `Esc` to leave immersive view
 - Auto-hide after 10 seconds of inactivity, with hover-to-reveal at the dock edge
 - Volume slider on double-clicking the album cover
@@ -197,6 +198,8 @@ Fully supported: Spotify desktop, VLC, and other MPRIS2 players such as Rhythmbo
 Local fallback: if no MPRIS player is active, Oryn plays audio files from `music_dir` recursively using `command` (default `mpg123`). Leave `music_dir` empty to disable it.
 
 Expanded view has a gear button that opens the settings panel. Choose a theme with live preview and edit the other Oryn settings from one place; changes save to `~/.config/oryn/config.conf` automatically. Edge, layer, display, and auto-hide changes apply immediately.
+
+In immersive view, typing in the search box filters the queue. When matches appear, a small **Results only** chip appears beside the search box. Enabling it shuffles and plays only the matching tracks, including local playback and MPD. For MPD, Oryn handles track advance inside the filtered results and restores your original MPD `random`, `repeat`, and `single` settings when you disable the chip, switch players, or exit.
 
 Limited support: web browsers, which usually expose basic playback controls and less metadata.
 

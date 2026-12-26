@@ -103,12 +103,25 @@ typedef struct {
     GtkWidget *immersive_time;
     GtkWidget *immersive_progress;
     GtkWidget *immersive_search;
+    GtkWidget *immersive_only_results;
+    GtkWidget *immersive_only_results_btn;
     GtkWidget *immersive_list;
     GtkWidget *immersive_list_scroll;
     VisualizerState *immersive_visualizer;
     GtkWidget *immersive_view_btn;
     GPtrArray *queue_tracks;
     gint queue_current_pos;
+    gboolean play_results_only;
+    GArray *filtered_positions;
+    GArray *shuffle_positions;
+    guint results_filter_timer;
+    gboolean mpd_filter_flags_saved;
+    gboolean mpd_filter_orig_single;
+    gboolean mpd_filter_orig_repeat;
+    gboolean mpd_filter_orig_random;
+    gboolean mpd_filter_was_playing;
+    gint mpd_filter_playing_song;
+    gint64 mpd_filter_hold_until;
     gchar *immersive_art_url;
     gdouble immersive_opacity;
     guint immersive_fade_timer;
@@ -922,21 +935,21 @@ static void refresh_live_layout(AppState *state, gboolean rebuild_control) {
 static void on_revealer_transition_done(GObject *revealer_obj, GParamSpec *pspec, gpointer user_data) {
     AppState *state = (AppState *)user_data;
     if (!gtk_revealer_get_child_revealed(GTK_REVEALER(revealer_obj))) {
-        if (state->is_immersive_view) {
-            gtk_widget_queue_resize(state->window);
-            return;
-        }
+        // Hidden revealers keep their child's cross-axis size; hide it so the
+        // layer-shell window shrinks to the visible controls and stops
+        // swallowing clicks around the dock.
+        GtkWidget *child = gtk_revealer_get_child(GTK_REVEALER(revealer_obj));
+        if (child) gtk_widget_set_visible(child, FALSE);
         if (!state->is_expanded && !state->is_immersive_view && !state->is_settings_open) {
             set_capture_mode(state, FALSE);
             reset_auto_hide_timer(state);
-        }
-        // SMOOTH CONTRACT ANIMATION: Set proper control bar size after transition
-        if (state->layout->is_vertical) {
-            gtk_window_set_default_size(GTK_WINDOW(state->window), -1, 60);
+            gtk_window_set_default_size(GTK_WINDOW(state->window),
+                state->layout->is_vertical ? 70 : -1,
+                state->layout->is_vertical ? -1 : 60);
+            gtk_widget_queue_resize(state->window);
         } else {
-            gtk_window_set_default_size(GTK_WINDOW(state->window), 300, -1);
+            gtk_widget_queue_resize(state->window);
         }
-        gtk_widget_queue_resize(state->window);
     }
 }
 
@@ -1054,6 +1067,8 @@ static gboolean handle_sigusr2(gpointer user_data) {
         }
         
         if (global_state->is_expanded) {
+            if (global_state->expanded_with_volume)
+                gtk_widget_set_visible(global_state->expanded_with_volume, TRUE);
             set_capture_mode(global_state, TRUE);
             // Cancel idle timer while expanded
             if (global_state->idle_timer > 0) {
@@ -1772,6 +1787,56 @@ static gboolean mpd_play_pos(gint pos) {
     return mpd_send_simple_command(command);
 }
 
+static gboolean mpd_fetch_status(gint *out_state, gboolean *out_random,
+                                 gboolean *out_single, gboolean *out_repeat,
+                                 gint *out_song) {
+    GDataInputStream *in = NULL;
+    GSocketConnection *conn = mpd_open_connection(&in);
+    if (!conn) return FALSE;
+
+    gboolean ok = FALSE;
+    if (mpd_send_command(conn, "status\n")) {
+        gchar *line = NULL;
+        while ((line = g_data_input_stream_read_line(in, NULL, NULL, NULL))) {
+            if (g_strcmp0(line, "OK") == 0) {
+                ok = TRUE;
+                g_free(line);
+                break;
+            }
+            if (g_str_has_prefix(line, "ACK")) {
+                g_free(line);
+                break;
+            }
+            if (out_state && g_str_has_prefix(line, "state: ")) {
+                const gchar *s = line + 7;
+                if (g_str_has_prefix(s, "play")) *out_state = 1;
+                else if (g_str_has_prefix(s, "pause")) *out_state = 2;
+                else *out_state = 0;
+            } else if (out_random && g_str_has_prefix(line, "random: ")) {
+                *out_random = atoi(line + 8) != 0;
+            } else if (out_single && g_str_has_prefix(line, "single: ")) {
+                *out_single = atoi(line + 8) != 0;
+            } else if (out_repeat && g_str_has_prefix(line, "repeat: ")) {
+                *out_repeat = atoi(line + 8) != 0;
+            } else if (out_song && g_str_has_prefix(line, "song: ")) {
+                *out_song = atoi(line + 6);
+            }
+            g_free(line);
+        }
+    }
+
+    g_object_unref(in);
+    g_io_stream_close(G_IO_STREAM(conn), NULL, NULL);
+    g_object_unref(conn);
+    return ok;
+}
+
+static void mpd_send_flag(const gchar *name, gboolean value) {
+    gchar command[64];
+    snprintf(command, sizeof(command), "%s %d\n", name, value ? 1 : 0);
+    mpd_send_simple_command(command);
+}
+
 static GtkWidget *immersive_list_find_row(AppState *state, gint pos) {
     if (!state->immersive_list) return NULL;
     for (GtkWidget *child = gtk_widget_get_first_child(state->immersive_list);
@@ -1828,6 +1893,169 @@ static gboolean immersive_queue_refresh_timeout(gpointer user_data) {
     return G_SOURCE_REMOVE;
 }
 
+static GArray *filtered_play_order(AppState *state) {
+    if (state->shuffle_positions && state->shuffle_positions->len > 0)
+        return state->shuffle_positions;
+    return state->filtered_positions;
+}
+
+static gint filtered_step(AppState *state, gint current_pos, gint delta) {
+    GArray *order = filtered_play_order(state);
+    if (!order || order->len == 0) return -1;
+    gint count = (gint)order->len;
+    for (gint i = 0; i < count; i++) {
+        if (g_array_index(order, gint, i) == current_pos) {
+            gint next = ((i + delta) % count + count) % count;
+            return g_array_index(order, gint, next);
+        }
+    }
+    return delta > 0 ? g_array_index(order, gint, 0)
+                     : g_array_index(order, gint, count - 1);
+}
+
+static gboolean filtered_contains(AppState *state, gint pos) {
+    if (!state->filtered_positions) return FALSE;
+    for (guint i = 0; i < state->filtered_positions->len; i++) {
+        if (g_array_index(state->filtered_positions, gint, i) == pos) return TRUE;
+    }
+    return FALSE;
+}
+
+static void shuffle_rebuild(AppState *state) {
+    if (!state->shuffle_positions)
+        state->shuffle_positions = g_array_new(FALSE, FALSE, sizeof(gint));
+    g_array_set_size(state->shuffle_positions, 0);
+    if (!state->filtered_positions) return;
+
+    for (guint i = 0; i < state->filtered_positions->len; i++) {
+        gint pos = g_array_index(state->filtered_positions, gint, i);
+        g_array_append_val(state->shuffle_positions, pos);
+    }
+    gint count = (gint)state->shuffle_positions->len;
+    for (gint i = count - 1; i > 0; i--) {
+        gint j = g_random_int_range(0, i + 1);
+        gint tmp = g_array_index(state->shuffle_positions, gint, i);
+        g_array_index(state->shuffle_positions, gint, i) =
+            g_array_index(state->shuffle_positions, gint, j);
+        g_array_index(state->shuffle_positions, gint, j) = tmp;
+    }
+}
+
+static void mpd_filter_deactivate(AppState *state) {
+    if (state->results_filter_timer > 0) {
+        g_source_remove(state->results_filter_timer);
+        state->results_filter_timer = 0;
+    }
+    if (state->mpd_filter_flags_saved) {
+        mpd_send_flag("single", state->mpd_filter_orig_single);
+        mpd_send_flag("repeat", state->mpd_filter_orig_repeat);
+        mpd_send_flag("random", state->mpd_filter_orig_random);
+        state->mpd_filter_flags_saved = FALSE;
+    }
+    state->mpd_filter_was_playing = FALSE;
+    state->mpd_filter_playing_song = -1;
+    state->mpd_filter_hold_until = 0;
+}
+
+static gboolean mpd_filter_play_next(AppState *state, gint from_pos, gint64 now) {
+    gint target = filtered_step(state, from_pos, 1);
+    if (target < 0 || !mpd_play_pos(target)) return FALSE;
+    state->queue_current_pos = target;
+    state->mpd_filter_hold_until = now + 1200000;
+    immersive_view_sync_current(state);
+    return TRUE;
+}
+
+static gboolean mpd_filter_tick(gpointer user_data) {
+    AppState *state = (AppState *)user_data;
+    if (!state->play_results_only || !state->filtered_positions ||
+        state->filtered_positions->len == 0 || !state->current_player ||
+        !strstr(state->current_player, "mpd")) {
+        state->results_filter_timer = 0;
+        return G_SOURCE_REMOVE;
+    }
+
+    gint64 now = g_get_monotonic_time();
+    if (now < state->mpd_filter_hold_until) return G_SOURCE_CONTINUE;
+
+    gint mpd_state = -1;
+    gint song = -1;
+    if (!mpd_fetch_status(&mpd_state, NULL, NULL, NULL, &song))
+        return G_SOURCE_CONTINUE;
+
+    if (mpd_state == 1) {
+        state->mpd_filter_was_playing = TRUE;
+        if (song >= 0) {
+            state->mpd_filter_playing_song = song;
+            if (song != state->queue_current_pos) {
+                state->queue_current_pos = song;
+                immersive_view_sync_current(state);
+            }
+            if (!filtered_contains(state, song))
+                mpd_filter_play_next(state, song, now);
+        }
+    } else if (mpd_state == 2) {
+        // With single mode MPD pauses at the end of a track, advancing `song`
+        // to the next playlist entry. A pause on the same song is user pause.
+        if (state->mpd_filter_was_playing &&
+            state->mpd_filter_playing_song >= 0 &&
+            song >= 0 && song != state->mpd_filter_playing_song) {
+            state->mpd_filter_was_playing = FALSE;
+            mpd_filter_play_next(state, state->mpd_filter_playing_song, now);
+        } else {
+            state->mpd_filter_was_playing = FALSE;
+        }
+    } else if (mpd_state == 0 && state->mpd_filter_was_playing) {
+        // Last playlist entry ends in stop state without a `song` field.
+        state->mpd_filter_was_playing = FALSE;
+        gint from = state->mpd_filter_playing_song >= 0
+                        ? state->mpd_filter_playing_song
+                        : state->queue_current_pos;
+        mpd_filter_play_next(state, from, now);
+    }
+    return G_SOURCE_CONTINUE;
+}
+
+static void mpd_filter_activate(AppState *state) {
+    if (!state->play_results_only || !state->filtered_positions ||
+        state->filtered_positions->len == 0 || !state->current_player ||
+        !strstr(state->current_player, "mpd")) return;
+
+    if (!state->mpd_filter_flags_saved) {
+        gboolean random = FALSE, single = FALSE, repeat = FALSE;
+        if (!mpd_fetch_status(NULL, &random, &single, &repeat, NULL)) return;
+        state->mpd_filter_orig_single = single;
+        state->mpd_filter_orig_repeat = repeat;
+        state->mpd_filter_orig_random = random;
+        state->mpd_filter_flags_saved = TRUE;
+        state->mpd_filter_playing_song = -1;
+        state->mpd_filter_was_playing = FALSE;
+        mpd_send_flag("single", TRUE);
+        mpd_send_flag("repeat", FALSE);
+        mpd_send_flag("random", FALSE);
+    }
+    if (state->results_filter_timer == 0)
+        state->results_filter_timer = g_timeout_add(350, mpd_filter_tick, state);
+}
+
+static void on_only_results_toggled(GtkToggleButton *button, gpointer user_data) {
+    AppState *state = (AppState *)user_data;
+    state->play_results_only = gtk_toggle_button_get_active(button);
+    if (state->play_results_only) {
+        shuffle_rebuild(state);
+        mpd_filter_activate(state);
+        if (state->local_active && state->local_proc &&
+            state->filtered_positions && state->filtered_positions->len > 0 &&
+            !filtered_contains(state, state->local_index)) {
+            gint target = filtered_step(state, state->local_index, 1);
+            if (target >= 0) local_player_play_index(state, target);
+        }
+    } else {
+        if (state->shuffle_positions) g_array_set_size(state->shuffle_positions, 0);
+        mpd_filter_deactivate(state);
+    }
+}
+
 static void on_immersive_track_clicked(GtkButton *button, gpointer user_data) {
     AppState *state = (AppState *)user_data;
     gint pos = GPOINTER_TO_INT(g_object_get_data(G_OBJECT(button), "mpd-pos"));
@@ -1837,6 +2065,7 @@ static void on_immersive_track_clicked(GtkButton *button, gpointer user_data) {
     }
     if (mpd_play_pos(pos)) {
         state->queue_current_pos = pos;
+        state->mpd_filter_hold_until = g_get_monotonic_time() + 1000000;
         immersive_view_sync_current(state);
         g_timeout_add(600, immersive_queue_refresh_timeout, state);
     }
@@ -1859,8 +2088,10 @@ static void immersive_view_rebuild_list(AppState *state, gboolean keep_scroll) {
     }
 
     const gchar *query = state->immersive_search ? gtk_editable_get_text(GTK_EDITABLE(state->immersive_search)) : "";
-    gchar *needle = (query && query[0]) ? g_utf8_strdown(query, -1) : NULL;
+    gboolean has_query = query && query[0] != '\0';
+    gchar *needle = has_query ? g_utf8_strdown(query, -1) : NULL;
     gint shown = 0;
+    GArray *new_positions = g_array_new(FALSE, FALSE, sizeof(gint));
 
     for (guint i = 0; state->queue_tracks && i < state->queue_tracks->len; i++) {
         QueueTrack *track = g_ptr_array_index(state->queue_tracks, i);
@@ -1870,6 +2101,7 @@ static void immersive_view_rebuild_list(AppState *state, gboolean keep_scroll) {
             g_free(hay);
             if (!match) continue;
         }
+        g_array_append_val(new_positions, track->pos);
 
         GtkWidget *row = gtk_button_new();
         gtk_widget_add_css_class(row, "immersive-track-row");
@@ -1904,6 +2136,45 @@ static void immersive_view_rebuild_list(AppState *state, gboolean keep_scroll) {
         shown++;
     }
     g_free(needle);
+
+    gboolean same_results = state->filtered_positions &&
+        state->filtered_positions->len == new_positions->len;
+    if (same_results) {
+        for (guint i = 0; i < new_positions->len; i++) {
+            if (!filtered_contains(state, g_array_index(new_positions, gint, i))) {
+                same_results = FALSE;
+                break;
+            }
+        }
+    }
+    if (!state->filtered_positions)
+        state->filtered_positions = g_array_new(FALSE, FALSE, sizeof(gint));
+    g_array_set_size(state->filtered_positions, 0);
+    for (guint i = 0; i < new_positions->len; i++) {
+        gint pos = g_array_index(new_positions, gint, i);
+        g_array_append_val(state->filtered_positions, pos);
+    }
+    g_array_free(new_positions, TRUE);
+
+    gboolean show_filter = has_query && shown > 0;
+    if (!show_filter && state->play_results_only) {
+        state->play_results_only = FALSE;
+        if (state->immersive_only_results_btn) {
+            gtk_toggle_button_set_active(
+                GTK_TOGGLE_BUTTON(state->immersive_only_results_btn), FALSE);
+        }
+    }
+    if (state->immersive_only_results) {
+        gtk_revealer_set_reveal_child(
+            GTK_REVEALER(state->immersive_only_results), show_filter);
+    }
+    if (state->play_results_only && show_filter) {
+        if (!same_results || !state->shuffle_positions ||
+            state->shuffle_positions->len != state->filtered_positions->len) {
+            shuffle_rebuild(state);
+        }
+        mpd_filter_activate(state);
+    }
 
     if (shown == 0) {
         GtkWidget *empty = gtk_label_new(
@@ -1977,7 +2248,10 @@ static void immersive_view_set_open(AppState *state, gboolean open) {
         set_expanded_state(state, FALSE);
         if (state->revealer) gtk_revealer_set_reveal_child(GTK_REVEALER(state->revealer), FALSE);
         state->immersive_opacity = 0.0;
-        if (state->immersive_panel) gtk_widget_set_opacity(state->immersive_panel, 0.0);
+        if (state->immersive_panel) {
+            gtk_widget_set_opacity(state->immersive_panel, 0.0);
+            gtk_widget_set_visible(state->immersive_panel, TRUE);
+        }
         gtk_revealer_set_reveal_child(GTK_REVEALER(state->immersive_revealer), TRUE);
         if (state->immersive_fade_timer > 0) g_source_remove(state->immersive_fade_timer);
         state->immersive_fade_timer = g_timeout_add(16, immersive_fade_tick, state);
@@ -2132,6 +2406,30 @@ static GtkWidget* immersive_view_create(AppState *state) {
     gtk_widget_set_hexpand(search, TRUE);
     g_signal_connect(search, "search-changed", G_CALLBACK(on_immersive_search_changed), state);
 
+    GtkWidget *search_row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
+
+    GtkWidget *only_revealer = gtk_revealer_new();
+    state->immersive_only_results = only_revealer;
+    gtk_widget_add_css_class(only_revealer, "immersive-results-revealer");
+    gtk_revealer_set_transition_type(GTK_REVEALER(only_revealer),
+                                     GTK_REVEALER_TRANSITION_TYPE_CROSSFADE);
+    gtk_revealer_set_transition_duration(GTK_REVEALER(only_revealer), 180);
+    gtk_widget_set_valign(only_revealer, GTK_ALIGN_CENTER);
+
+    GtkWidget *only_btn = gtk_toggle_button_new();
+    state->immersive_only_results_btn = only_btn;
+    gtk_widget_add_css_class(only_btn, "immersive-only-results");
+    gtk_widget_set_tooltip_text(only_btn, "Play only the tracks in these search results");
+    GtkWidget *only_label = gtk_label_new("Results only");
+    gtk_widget_add_css_class(only_label, "immersive-only-label");
+    gtk_button_set_child(GTK_BUTTON(only_btn), only_label);
+    g_signal_connect(only_btn, "toggled", G_CALLBACK(on_only_results_toggled), state);
+    gtk_revealer_set_child(GTK_REVEALER(only_revealer), only_btn);
+    gtk_revealer_set_reveal_child(GTK_REVEALER(only_revealer), FALSE);
+
+    gtk_box_append(GTK_BOX(search_row), search);
+    gtk_box_append(GTK_BOX(search_row), only_revealer);
+
     GtkWidget *list_scroll = gtk_scrolled_window_new();
     state->immersive_list_scroll = list_scroll;
     gtk_widget_add_css_class(list_scroll, "immersive-list-scroll");
@@ -2147,7 +2445,7 @@ static GtkWidget* immersive_view_create(AppState *state) {
     gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(list_scroll), list);
 
     gtk_box_append(GTK_BOX(panel), hero);
-    gtk_box_append(GTK_BOX(panel), search);
+    gtk_box_append(GTK_BOX(panel), search_row);
     gtk_box_append(GTK_BOX(panel), list_scroll);
 
     GtkWidget *revealer = gtk_revealer_new();
@@ -2155,6 +2453,7 @@ static GtkWidget* immersive_view_create(AppState *state) {
     gtk_revealer_set_transition_type(GTK_REVEALER(revealer), layout_get_transition_type(state->layout));
     gtk_revealer_set_transition_duration(GTK_REVEALER(revealer), 360);
     gtk_revealer_set_child(GTK_REVEALER(revealer), panel);
+    gtk_widget_set_visible(panel, FALSE);
     gtk_revealer_set_reveal_child(GTK_REVEALER(revealer), FALSE);
     g_signal_connect(revealer, "notify::child-revealed",
                      G_CALLBACK(on_revealer_transition_done), state);
@@ -2539,7 +2838,14 @@ static void local_player_play_index(AppState *state, gint index) {
 static void local_player_toggle(AppState *state) {
     if (!state->local_active) return;
     if (!state->local_proc) {
-        local_player_play_index(state, state->local_index);
+        gint index = state->local_index;
+        if (state->play_results_only && state->filtered_positions &&
+            state->filtered_positions->len > 0 &&
+            !filtered_contains(state, index)) {
+            GArray *order = filtered_play_order(state);
+            index = g_array_index(order, gint, 0);
+        }
+        local_player_play_index(state, index);
         return;
     }
     local_player_send(state, "PAUSE\n");
@@ -2547,11 +2853,27 @@ static void local_player_toggle(AppState *state) {
 
 static void local_player_next(AppState *state) {
     if (!state->local_active || !state->local_files || state->local_files->len == 0) return;
+    if (state->play_results_only && state->filtered_positions && state->filtered_positions->len > 0) {
+        gint target = filtered_step(state, state->local_index, 1);
+        if (target >= 0) {
+            local_player_play_index(state, target);
+            return;
+        }
+    }
     local_player_play_index(state, state->local_index + 1);
 }
 
 static void local_player_prev(AppState *state) {
     if (!state->local_active || !state->local_files || state->local_files->len == 0) return;
+    if (state->play_results_only && state->filtered_positions && state->filtered_positions->len > 0) {
+        if (filtered_contains(state, state->local_index) && state->local_position > 3.0) {
+            local_player_play_index(state, state->local_index);
+        } else {
+            gint target = filtered_step(state, state->local_index, -1);
+            local_player_play_index(state, target >= 0 ? target : state->local_index - 1);
+        }
+        return;
+    }
     if (state->local_position > 3.0) {
         local_player_play_index(state, state->local_index);
     } else {
@@ -2602,6 +2924,8 @@ static void local_player_deactivate(AppState *state) {
     state->local_length = 0.0;
     state->local_frame_count = 0;
     if (state->queue_tracks) g_ptr_array_set_size(state->queue_tracks, 0);
+    if (state->filtered_positions) g_array_set_size(state->filtered_positions, 0);
+    if (state->shuffle_positions) g_array_set_size(state->shuffle_positions, 0);
 }
 
 static void local_player_fill_queue(AppState *state) {
@@ -3105,6 +3429,7 @@ static void on_player_name_changed(GDBusConnection *connection,
         if (strlen(new_owner) == 0) {
             // Our player disappeared!
             g_print("⚠ Player disappeared: %s\n", state->current_player);
+            mpd_filter_deactivate(state);
             
             if (state->mpris_proxy) {
                 g_object_unref(state->mpris_proxy);
@@ -3137,6 +3462,7 @@ static void on_player_name_changed(GDBusConnection *connection,
 }
 
 static void connect_to_player(AppState *state, const gchar *bus_name) {
+    mpd_filter_deactivate(state);
     if (state->local_active) local_player_deactivate(state);
     if (state->mpris_proxy) g_object_unref(state->mpris_proxy);
     g_free(state->current_player);
@@ -3287,8 +3613,19 @@ static void on_next_clicked(GtkButton *button, gpointer user_data) {
         vertical_display_notify_skip(state->vertical_display);
     }
     // MPD directly; mpd-mpris Next blocks while extracting embedded cover art
-    if (state->current_player && strstr(state->current_player, "mpd") &&
-        mpd_send_simple_command("next\n")) return;
+    if (state->current_player && strstr(state->current_player, "mpd")) {
+        if (state->play_results_only && state->filtered_positions && state->filtered_positions->len > 0) {
+            gint target = filtered_step(state, state->queue_current_pos, 1);
+            if (target >= 0 && mpd_play_pos(target)) {
+                state->queue_current_pos = target;
+                state->mpd_filter_hold_until = g_get_monotonic_time() + 1000000;
+                immersive_view_sync_current(state);
+                g_timeout_add(600, immersive_queue_refresh_timeout, state);
+                return;
+            }
+        }
+        if (mpd_send_simple_command("next\n")) return;
+    }
     
     g_dbus_proxy_call(state->mpris_proxy, "Next", NULL,
                       G_DBUS_CALL_FLAGS_NONE, -1, NULL, NULL, NULL);
@@ -3310,8 +3647,19 @@ static void on_prev_clicked(GtkButton *button, gpointer user_data) {
         vertical_display_notify_skip(state->vertical_display);
     }
     // MPD directly; mpd-mpris Previous blocks while extracting embedded cover art
-    if (state->current_player && strstr(state->current_player, "mpd") &&
-        mpd_send_simple_command("previous\n")) return;
+    if (state->current_player && strstr(state->current_player, "mpd")) {
+        if (state->play_results_only && state->filtered_positions && state->filtered_positions->len > 0) {
+            gint target = filtered_step(state, state->queue_current_pos, -1);
+            if (target >= 0 && mpd_play_pos(target)) {
+                state->queue_current_pos = target;
+                state->mpd_filter_hold_until = g_get_monotonic_time() + 1000000;
+                immersive_view_sync_current(state);
+                g_timeout_add(600, immersive_queue_refresh_timeout, state);
+                return;
+            }
+        }
+        if (mpd_send_simple_command("previous\n")) return;
+    }
     
     g_dbus_proxy_call(state->mpris_proxy, "Previous", NULL,
                       G_DBUS_CALL_FLAGS_NONE, -1, NULL, NULL, NULL);
@@ -3331,7 +3679,11 @@ static void set_expanded_state(AppState *state, gboolean expanded) {
     free_path(icon_path);
     if (state->ghost_overlay) sync_ghost_button_icons(state);
 
-    if (expanded) set_capture_mode(state, TRUE);
+    if (expanded) {
+        if (state->expanded_with_volume)
+            gtk_widget_set_visible(state->expanded_with_volume, TRUE);
+        set_capture_mode(state, TRUE);
+    }
     gtk_revealer_set_reveal_child(GTK_REVEALER(state->revealer), expanded);
     if (expanded) {
         marquee_reset(state->title_marquee);
@@ -4389,6 +4741,7 @@ static void settings_view_set_open(AppState *state, gboolean open) {
         state->settings_opacity = 0.0;
         if (state->settings_panel) {
             gtk_widget_set_opacity(state->settings_panel, 0.0);
+            gtk_widget_set_visible(state->settings_panel, TRUE);
             gtk_widget_add_css_class(state->settings_panel, "open");
             settings_update_theme_cards(state);
         }
@@ -4592,6 +4945,7 @@ static void activate(GtkApplication *app, gpointer user_data) {
     gtk_revealer_set_transition_type(GTK_REVEALER(revealer), layout_get_transition_type(state->layout));
     gtk_revealer_set_transition_duration(GTK_REVEALER(revealer), 300);
     gtk_revealer_set_child(GTK_REVEALER(revealer), expanded_with_volume);
+    gtk_widget_set_visible(expanded_with_volume, FALSE);
     gtk_revealer_set_reveal_child(GTK_REVEALER(revealer), FALSE);
     g_signal_connect(revealer, "notify::child-revealed", G_CALLBACK(on_revealer_transition_done), state);
 
@@ -4874,6 +5228,7 @@ static void on_shutdown(GtkApplication *app, gpointer user_data) {
         g_source_remove(state->settings_fade_timer);
         state->settings_fade_timer = 0;
     }
+    mpd_filter_deactivate(state);
     if (active_css_provider) {
         gtk_style_context_remove_provider_for_display(gdk_display_get_default(),
             GTK_STYLE_PROVIDER(active_css_provider));
@@ -4897,6 +5252,14 @@ static void on_shutdown(GtkApplication *app, gpointer user_data) {
     if (state->queue_tracks) {
         g_ptr_array_free(state->queue_tracks, TRUE);
         state->queue_tracks = NULL;
+    }
+    if (state->filtered_positions) {
+        g_array_free(state->filtered_positions, TRUE);
+        state->filtered_positions = NULL;
+    }
+    if (state->shuffle_positions) {
+        g_array_free(state->shuffle_positions, TRUE);
+        state->shuffle_positions = NULL;
     }
     g_free(state->immersive_art_url);
     state->immersive_art_url = NULL;
